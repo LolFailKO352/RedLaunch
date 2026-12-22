@@ -162,7 +162,7 @@ pub async fn start_microsoft_device_code(
         .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")
         .form(&[
             ("client_id", client_id.trim()),
-            ("scope", "XboxLive.signin offline_access"),
+            ("scope", "XboxLive.SignIn XboxLive.offline_access"),
         ])
         .send()
         .await?
@@ -233,7 +233,7 @@ pub async fn refresh_microsoft_account(
             ("grant_type", "refresh_token"),
             ("client_id", client_id.trim()),
             ("refresh_token", refresh_token),
-            ("scope", "XboxLive.signin offline_access"),
+            ("scope", "XboxLive.SignIn XboxLive.offline_access"),
         ])
         .send()
         .await?
