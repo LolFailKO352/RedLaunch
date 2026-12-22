@@ -48,7 +48,7 @@ jobs:
             echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install Linux GUI dependencies
+      - name: Install Linux GUI & packaging dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -59,7 +59,8 @@ jobs:
             libxcb-shape0-dev \
             libxcb-xfixes0-dev \
             libgl1-mesa-dev \
-            pkg-config
+            pkg-config \
+            rpm
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -102,7 +103,7 @@ jobs:
           $outDir = (Resolve-Path "dist/out").Path
           & $iscc "/DAppVersion=$ver" "/DSourceExe=$exeFull" "/O$outDir" "packaging/windows/redlaunch.iss"
 
-      - name: Package Linux Installer (.deb) & Portable (.tar.gz)
+      - name: Package Linux Installers (.deb, .rpm) & Portable (.tar.gz)
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -139,6 +140,17 @@ jobs:
            user reviews, automatic Mojang Java runtimes, and live themes.
           EOF
           dpkg-deb --build "$DEB" "dist/out/RedLaunch-${TAG}-linux-amd64.deb"
+
+          # 3. Native Fedora/RHEL/Nobara/openSUSE .rpm package
+          RPMTOP="$PWD/dist/rpmbuild"
+          mkdir -p "$RPMTOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          rpmbuild -bb packaging/linux/redlaunch.spec \
+            --define "_topdir $RPMTOP" \
+            --define "app_version ${VER}" \
+            --define "bin_path $PWD/target/${{ matrix.target }}/release/launcher-ui" \
+            --define "repo_root $PWD"
+          RPM_OUT=$(find "$RPMTOP/RPMS" -name '*.rpm' | head -n 1)
+          cp "$RPM_OUT" "dist/out/RedLaunch-${TAG}-linux-x86_64.rpm"
 
       - name: Package macOS Installer (.dmg) & Archive (.tar.gz)
         if: runner.os == 'macOS'
@@ -220,7 +232,9 @@ jobs:
           | Platform | Installer (Recommended) | Portable |
           |---|---|---|
           | **Windows (x64)** | `RedLaunch-*-windows-x86_64-setup.exe` *(CZ/EN wizard, Start Menu & Desktop shortcut, Uninstaller)* | `RedLaunch-*-windows-x86_64-portable.zip` |
-          | **Linux (Debian/Ubuntu/Mint)** | `RedLaunch-*-linux-amd64.deb` *(adds menu entry & icon)* | `RedLaunch-*-linux-x86_64-portable.tar.gz` |
+          | **Linux (Fedora / Nobara / RHEL / openSUSE)** | `RedLaunch-*-linux-x86_64.rpm` *(install via `sudo dnf install ./RedLaunch-*.rpm`)* | `RedLaunch-*-linux-x86_64-portable.tar.gz` |
+          | **Linux (Debian / Ubuntu / Mint)** | `RedLaunch-*-linux-amd64.deb` *(install via `sudo apt install ./RedLaunch-*.deb`)* | `RedLaunch-*-linux-x86_64-portable.tar.gz` |
+          | **Linux (Arch / Manjaro / CachyOS)** | Build from [`packaging/aur/redlaunch-bin/PKGBUILD`](https://github.com/LolFailKO352/RedLaunch/tree/main/packaging/aur/redlaunch-bin) (`makepkg -si`) | `RedLaunch-*-linux-x86_64-portable.tar.gz` |
           | **macOS (Apple Silicon M1–M4)** | `RedLaunch-*-macos-arm64.dmg` *(drag `RedLaunch.app` → `Applications`)* | `RedLaunch-*-macos-arm64.tar.gz` |
           | **macOS (Intel)** | `RedLaunch-*-macos-x86_64.dmg` *(drag `RedLaunch.app` → `Applications`)* | `RedLaunch-*-macos-x86_64.tar.gz` |
 
