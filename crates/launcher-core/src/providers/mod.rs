@@ -91,6 +91,12 @@ pub struct CatalogItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GalleryImage {
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectDetails {
     pub provider: ProviderKind,
     pub id: String,
@@ -106,6 +112,8 @@ pub struct ProjectDetails {
     pub webpage_url: String,
     pub discord_url: Option<String>,
     pub source_url: Option<String>,
+    pub icon_url: Option<String>,
+    pub gallery: Vec<GalleryImage>,
     pub is_modpack: bool,
 }
 

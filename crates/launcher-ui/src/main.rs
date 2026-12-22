@@ -24,6 +24,7 @@ use reqwest::Client;
 use sha1::{Digest, Sha1};
 use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
@@ -36,6 +37,7 @@ struct AppState {
     filtered_instances: Mutex<Vec<InstanceConfig>>,
     manifest: Mutex<Option<VersionManifest>>,
     latest_update: Mutex<Option<UpdateInfo>>,
+    detail_load_seq: AtomicU64,
     kill_tx: Mutex<Option<oneshot::Sender<()>>>,
     client: Client,
 }
@@ -61,6 +63,7 @@ impl AppState {
             instances: Mutex::new(instances),
             manifest: Mutex::new(None),
             latest_update: Mutex::new(None),
+            detail_load_seq: AtomicU64::new(0),
             kill_tx: Mutex::new(None),
             client,
         })
@@ -752,6 +755,8 @@ fn main() -> anyhow::Result<()> {
             let prov_name = provider.display_name().to_string();
             let pid = id_str.to_string();
 
+            let seq = state.detail_load_seq.fetch_add(1, Ordering::SeqCst) + 1;
+
             ui.set_show_project_detail(true);
             ui.set_detail_provider(prov_name.clone().into());
             ui.set_detail_id(pid.clone().into());
@@ -759,6 +764,10 @@ fn main() -> anyhow::Result<()> {
             ui.set_detail_is_modpack(is_modpack);
             ui.set_detail_title("Loading details...".into());
             ui.set_detail_body("".into());
+            ui.set_detail_has_icon(false);
+            ui.set_detail_icon(Image::default());
+            ui.set_detail_gallery(ModelRc::new(VecModel::from(Vec::<GalleryImageUi>::new())));
+            ui.set_detail_gallery_index(0);
             sync_reviews_to_ui(&ui, &state, &prov_name, &pid);
 
             let ui_weak_task = ui.as_weak();
@@ -767,6 +776,9 @@ fn main() -> anyhow::Result<()> {
                 let cfg = state.config.lock().unwrap().clone();
                 match fetch_project_details(&state.client, &cfg, provider, &pid, is_modpack).await {
                     Ok(det) => {
+                        if state.detail_load_seq.load(Ordering::SeqCst) != seq {
+                            return;
+                        }
                         let stats = format!(
                             "by {}  •  {} downloads  •  {}",
                             det.author,
@@ -790,16 +802,45 @@ fn main() -> anyhow::Result<()> {
                         } else {
                             String::new()
                         };
+                        let gallery_titles: Vec<String> =
+                            det.gallery.iter().map(|g| g.title.clone()).collect();
+                        let gallery_urls: Vec<(usize, String)> = det
+                            .gallery
+                            .iter()
+                            .enumerate()
+                            .map(|(i, g)| (i, g.url.clone()))
+                            .collect();
+                        let icon_url = det.icon_url.clone();
+
+                        let ui_set = ui_weak_task.clone();
                         let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = ui_weak_task.upgrade() {
+                            if let Some(ui) = ui_set.upgrade() {
                                 ui.set_detail_title(det.title.into());
                                 ui.set_detail_author(det.author.into());
                                 ui.set_detail_stats(stats.into());
                                 ui.set_detail_versions(vers.into());
                                 ui.set_detail_body(det.body.into());
                                 ui.set_detail_webpage_url(det.webpage_url.into());
+                                ui.set_detail_gallery_index(0);
+                                let slots: Vec<GalleryImageUi> = gallery_titles
+                                    .into_iter()
+                                    .map(|title| GalleryImageUi {
+                                        title: title.into(),
+                                        loaded: false,
+                                        img: Image::default(),
+                                    })
+                                    .collect();
+                                ui.set_detail_gallery(ModelRc::new(VecModel::from(slots)));
                             }
                         });
+
+                        spawn_detail_media_loader(
+                            ui_weak_task.clone(),
+                            Arc::clone(&state),
+                            seq,
+                            icon_url,
+                            gallery_urls,
+                        );
                     }
                     Err(e) => {
                         let msg = format!("Could not load details: {e}");
@@ -1663,6 +1704,110 @@ fn decode_slint_icon(bytes: &[u8]) -> Option<Image> {
     let (w, h) = resized.dimensions();
     let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(resized.as_raw(), w, h);
     Some(Image::from_rgba8(buf))
+}
+
+fn spawn_detail_media_loader(
+    ui_weak: slint::Weak<MainWindow>,
+    state: Arc<AppState>,
+    seq: u64,
+    icon_url: Option<String>,
+    gallery_urls: Vec<(usize, String)>,
+) {
+    // 1. Project icon
+    if let Some(url) = icon_url {
+        let ui_c = ui_weak.clone();
+        let state_c = Arc::clone(&state);
+        tokio::spawn(async move {
+            let Some(bytes) = fetch_cached_media(&state_c.client, &state_c.paths.icons_cache, "icon", &url).await else {
+                return;
+            };
+            let decoded = tokio::task::spawn_blocking(move || {
+                let img = image::load_from_memory(&bytes).ok()?;
+                let resized = img.thumbnail(96, 96).to_rgba8();
+                let (w, h) = resized.dimensions();
+                Some((resized.into_raw(), w, h))
+            })
+            .await
+            .ok()
+            .flatten();
+
+            if let Some((raw, w, h)) = decoded {
+                if state_c.detail_load_seq.load(Ordering::SeqCst) != seq {
+                    return;
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if state_c.detail_load_seq.load(Ordering::SeqCst) != seq {
+                        return;
+                    }
+                    if let Some(ui) = ui_c.upgrade() {
+                        let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&raw, w, h);
+                        ui.set_detail_icon(Image::from_rgba8(buf));
+                        ui.set_detail_has_icon(true);
+                    }
+                });
+            }
+        });
+    }
+
+    // 2. Gallery screenshots (up to 720x420 crisp preview, cached on disk)
+    for (idx, url) in gallery_urls {
+        let ui_c = ui_weak.clone();
+        let state_c = Arc::clone(&state);
+        tokio::spawn(async move {
+            let Some(bytes) = fetch_cached_media(&state_c.client, &state_c.paths.icons_cache, "gallery", &url).await else {
+                return;
+            };
+            let decoded = tokio::task::spawn_blocking(move || {
+                let img = image::load_from_memory(&bytes).ok()?;
+                let resized = img.thumbnail(720, 420).to_rgba8();
+                let (w, h) = resized.dimensions();
+                Some((resized.into_raw(), w, h))
+            })
+            .await
+            .ok()
+            .flatten();
+
+            if let Some((raw, w, h)) = decoded {
+                if state_c.detail_load_seq.load(Ordering::SeqCst) != seq {
+                    return;
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if state_c.detail_load_seq.load(Ordering::SeqCst) != seq {
+                        return;
+                    }
+                    if let Some(ui) = ui_c.upgrade() {
+                        let model = ui.get_detail_gallery();
+                        if let Some(mut slot) = model.row_data(idx) {
+                            let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&raw, w, h);
+                            slot.img = Image::from_rgba8(buf);
+                            slot.loaded = true;
+                            model.set_row_data(idx, slot);
+                        }
+                    }
+                });
+            }
+        });
+    }
+}
+
+async fn fetch_cached_media(
+    client: &Client,
+    cache_dir: &Path,
+    prefix: &str,
+    url: &str,
+) -> Option<Vec<u8>> {
+    let hash = hex::encode(Sha1::digest(url.as_bytes()));
+    let cache_path = cache_dir.join(format!("{prefix}_{hash}.img"));
+    if let Ok(b) = std::fs::read(&cache_path) {
+        return Some(b);
+    }
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().await.ok()?.to_vec();
+    let _ = std::fs::write(&cache_path, &bytes);
+    Some(bytes)
 }
 
 fn spawn_icon_loader(

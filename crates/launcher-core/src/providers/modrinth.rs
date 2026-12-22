@@ -1,6 +1,8 @@
 use crate::instances::{InstanceConfig, InstanceManager, ModLoaderKind};
 use crate::minecraft::download::{download_batch, download_file, DownloadTask, ProgressEvent};
-use crate::providers::{CatalogItem, ContentKind, ProjectDetails, ProviderKind, SearchQuery};
+use crate::providers::{
+    CatalogItem, ContentKind, GalleryImage, ProjectDetails, ProviderKind, SearchQuery,
+};
 use crate::{LauncherError, LauncherPaths, Result};
 use reqwest::Client;
 use serde::Deserialize;
@@ -28,6 +30,15 @@ struct SearchHit {
 }
 
 #[derive(Debug, Deserialize)]
+struct ModrinthGalleryItem {
+    url: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    featured: bool,
+}
+
+#[derive(Debug, Deserialize)]
 struct ProjectDetailJson {
     id: String,
     slug: String,
@@ -44,6 +55,10 @@ struct ProjectDetailJson {
     game_versions: Vec<String>,
     #[serde(default)]
     loaders: Vec<String>,
+    #[serde(default)]
+    icon_url: Option<String>,
+    #[serde(default)]
+    gallery: Vec<ModrinthGalleryItem>,
     discord_url: Option<String>,
     source_url: Option<String>,
 }
@@ -144,10 +159,37 @@ pub async fn fetch_details(
 
     let kind_seg = if is_modpack { "modpack" } else { "mod" };
     let recent_versions: Vec<String> = p.game_versions.into_iter().rev().take(8).collect();
+
+    // Collect official Modrinth gallery screenshots (featured first), plus inline Markdown images
+    let mut gallery_items = p.gallery;
+    gallery_items.sort_by_key(|g| !g.featured);
+    let mut gallery: Vec<GalleryImage> = gallery_items
+        .into_iter()
+        .take(10)
+        .map(|g| GalleryImage {
+            url: g.url,
+            title: g.title.unwrap_or_default(),
+        })
+        .collect();
+
+    if gallery.len() < 8 {
+        for (url, alt) in extract_markdown_images(&p.body) {
+            if gallery.len() >= 10 {
+                break;
+            }
+            if !gallery.iter().any(|g| g.url == url) {
+                gallery.push(GalleryImage { url, title: alt });
+            }
+        }
+    }
+
     let clean_body = p
         .body
         .lines()
-        .filter(|l| !l.trim().starts_with("!["))
+        .filter(|l| {
+            let t = l.trim();
+            !t.starts_with("![") && !t.starts_with("<img") && !t.starts_with("[![")
+        })
         .take(40)
         .collect::<Vec<_>>()
         .join("\n");
@@ -167,8 +209,51 @@ pub async fn fetch_details(
         webpage_url: format!("https://modrinth.com/{kind_seg}/{}", p.slug),
         discord_url: p.discord_url,
         source_url: p.source_url,
+        icon_url: p.icon_url,
+        gallery,
         is_modpack,
     })
+}
+
+fn is_badge_or_tracker_url(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    l.contains("shields.io")
+        || l.contains("badgen.net")
+        || l.contains("bstats.org")
+        || l.contains("ko-fi.com")
+        || l.contains("patreon.com")
+        || l.contains("discord.com/api/guilds")
+        || l.contains("badge")
+        || l.ends_with(".svg")
+}
+
+fn extract_markdown_images(body: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i + 4 < bytes.len() {
+        if bytes[i] == b'!' && bytes[i + 1] == b'[' {
+            if let Some(close_br) = body[i + 2..].find("](") {
+                let alt = &body[i + 2..i + 2 + close_br];
+                let url_start = i + 2 + close_br + 2;
+                if let Some(close_par) = body[url_start..].find(')') {
+                    let raw_url = body[url_start..url_start + close_par]
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("");
+                    if (raw_url.starts_with("https://") || raw_url.starts_with("http://"))
+                        && !is_badge_or_tracker_url(raw_url)
+                    {
+                        out.push((raw_url.to_string(), alt.trim().to_string()));
+                    }
+                    i = url_start + close_par + 1;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 /// Downloads the latest compatible Modrinth mod, resource pack, or shader pack directly into an instance.

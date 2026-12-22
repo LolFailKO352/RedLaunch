@@ -2,8 +2,8 @@ use crate::config::LauncherConfig;
 use crate::instances::{InstanceConfig, InstanceManager, ModLoaderKind};
 use crate::minecraft::download::{download_batch, download_file, DownloadTask, ProgressEvent};
 use crate::providers::{
-    BlockedMod, CatalogItem, ContentKind, ModpackInstallResult, ProjectDetails, ProviderKind,
-    SearchQuery,
+    BlockedMod, CatalogItem, ContentKind, GalleryImage, ModpackInstallResult, ProjectDetails,
+    ProviderKind, SearchQuery,
 };
 use crate::{LauncherError, LauncherPaths, Result};
 use reqwest::{Client, RequestBuilder};
@@ -152,6 +152,33 @@ pub async fn fetch_curseforge_details(
         })
         .unwrap_or_default();
 
+    let icon_url = d
+        .get("logo")
+        .and_then(|l| l.get("url"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let gallery: Vec<GalleryImage> = d
+        .get("screenshots")
+        .and_then(|s| s.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| {
+                    let url = x.get("url").and_then(|v| v.as_str())?.trim();
+                    if url.is_empty() {
+                        return None;
+                    }
+                    let title = x.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    Some(GalleryImage {
+                        url: url.to_string(),
+                        title,
+                    })
+                })
+                .take(10)
+                .collect()
+        })
+        .unwrap_or_default();
+
     Ok(ProjectDetails {
         provider: ProviderKind::CurseForge,
         id: project_id.to_string(),
@@ -167,6 +194,8 @@ pub async fn fetch_curseforge_details(
         webpage_url,
         discord_url: None,
         source_url,
+        icon_url,
+        gallery,
         is_modpack,
     })
 }
@@ -516,6 +545,25 @@ pub async fn fetch_ftb_details(client: &Client, project_id: &str) -> Result<Proj
         })
         .unwrap_or_default();
 
+    let mut icon_url = None;
+    let mut gallery = Vec::new();
+    if let Some(art) = pack.get("art").and_then(|a| a.as_array()) {
+        for item in art {
+            let Some(url) = item.get("url").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let kind = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if kind == "square" && icon_url.is_none() {
+                icon_url = Some(url.to_string());
+            } else {
+                gallery.push(GalleryImage {
+                    url: url.to_string(),
+                    title: if kind.is_empty() { title.clone() } else { format!("{title} ({kind})") },
+                });
+            }
+        }
+    }
+
     Ok(ProjectDetails {
         provider: ProviderKind::Ftb,
         id: project_id.to_string(),
@@ -531,6 +579,8 @@ pub async fn fetch_ftb_details(client: &Client, project_id: &str) -> Result<Proj
         webpage_url: format!("https://www.feed-the-beast.com/modpacks/{project_id}"),
         discord_url: None,
         source_url: None,
+        icon_url,
+        gallery,
         is_modpack: true,
     })
 }
@@ -707,10 +757,14 @@ pub async fn fetch_atlauncher_details(client: &Client, safe_name: &str) -> Resul
         })?;
 
     let vers: Vec<String> = p.versions.iter().take(6).map(|v| v.minecraft.clone()).collect();
+    let atl_img = format!(
+        "https://download.nodecdn.net/containers/atl/launcher/images/{}.png",
+        p.safe_name.to_ascii_lowercase()
+    );
     Ok(ProjectDetails {
         provider: ProviderKind::AtLauncher,
         id: p.safe_name.clone(),
-        title: p.name,
+        title: p.name.clone(),
         author: "ATLauncher Community".to_string(),
         summary: p.description.clone(),
         body: p.description,
@@ -722,6 +776,11 @@ pub async fn fetch_atlauncher_details(client: &Client, safe_name: &str) -> Resul
         webpage_url: format!("https://atlauncher.com/pack/{}", p.safe_name),
         discord_url: None,
         source_url: None,
+        icon_url: Some(atl_img.clone()),
+        gallery: vec![GalleryImage {
+            url: atl_img,
+            title: p.name,
+        }],
         is_modpack: true,
     })
 }
@@ -875,6 +934,27 @@ pub async fn fetch_technic_details(client: &Client, slug: &str) -> Result<Projec
     let runs = v.get("runs").and_then(|x| x.as_u64()).unwrap_or(0);
     let mc = v.get("minecraft").and_then(|x| x.as_str()).unwrap_or("").to_string();
 
+    let icon_url = v
+        .get("icon")
+        .and_then(|x| x.get("url"))
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let mut gallery = Vec::new();
+    for (field, label) in [("background", "Showcase"), ("logo", "Banner")] {
+        if let Some(u) = v
+            .get(field)
+            .and_then(|x| x.get("url"))
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            gallery.push(GalleryImage {
+                url: u.to_string(),
+                title: format!("{title} — {label}"),
+            });
+        }
+    }
+
     Ok(ProjectDetails {
         provider: ProviderKind::Technic,
         id: slug.to_string(),
@@ -890,6 +970,8 @@ pub async fn fetch_technic_details(client: &Client, slug: &str) -> Result<Projec
         webpage_url: format!("https://www.technicpack.net/modpack/{slug}"),
         discord_url: None,
         source_url: None,
+        icon_url,
+        gallery,
         is_modpack: true,
     })
 }

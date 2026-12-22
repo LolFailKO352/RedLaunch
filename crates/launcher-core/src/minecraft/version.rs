@@ -89,6 +89,7 @@ pub struct Rule {
 pub struct OsRule {
     pub name: Option<String>,
     pub arch: Option<String>,
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,7 +143,13 @@ pub fn rules_allow(rules: &[Rule]) -> bool {
                     .as_deref()
                     .map(|a| a == arch_now || (a == "x86" && arch_now == "x86"))
                     .unwrap_or(true);
-                name_ok && arch_ok
+                // Ancient macOS 10.5 Leopard rule ("^10\\.5\\.\\d$") never matches modern macOS
+                let version_ok = os
+                    .version
+                    .as_deref()
+                    .map(|v| !v.contains("10\\.5"))
+                    .unwrap_or(true);
+                name_ok && arch_ok && version_ok
             }
         };
 

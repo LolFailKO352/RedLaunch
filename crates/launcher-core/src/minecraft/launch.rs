@@ -161,22 +161,25 @@ pub async fn prepare_and_launch(
                 label: lib.name.clone(),
             });
             classpath_entries.push(dest);
-        } else if let Some(rel) = maven_to_path(&lib.name) {
-            // Loader libraries (Fabric / Quilt) provide Maven `url` base + `name`
-            let base = lib
-                .url
-                .as_deref()
-                .unwrap_or("https://libraries.minecraft.net/")
-                .trim_end_matches('/');
-            let url = format!("{base}/{rel}");
-            let dest = paths.libraries.join(&rel);
-            lib_tasks.push(DownloadTask {
-                url,
-                dest: dest.clone(),
-                sha1: None,
-                label: lib.name.clone(),
-            });
-            classpath_entries.push(dest);
+        } else if lib.downloads.is_none() {
+            // Loader libraries (Fabric / Quilt) omit `downloads` and provide Maven `url` base + `name`.
+            // Libraries with `downloads: Some(...)` and `artifact: None` are classifiers-only natives (e.g. LWJGL 2 / JInput)!
+            if let Some(rel) = maven_to_path(&lib.name) {
+                let base = lib
+                    .url
+                    .as_deref()
+                    .unwrap_or("https://libraries.minecraft.net/")
+                    .trim_end_matches('/');
+                let url = format!("{base}/{rel}");
+                let dest = paths.libraries.join(&rel);
+                lib_tasks.push(DownloadTask {
+                    url,
+                    dest: dest.clone(),
+                    sha1: None,
+                    label: lib.name.clone(),
+                });
+                classpath_entries.push(dest);
+            }
         }
 
         // OS-specific native classifier (for older MC versions <= 1.18)
