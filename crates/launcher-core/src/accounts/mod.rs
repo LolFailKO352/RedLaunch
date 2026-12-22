@@ -286,7 +286,7 @@ async fn exchange_ms_token_for_minecraft(
         .ok_or_else(|| LauncherError::Auth("Missing Xbox user hash (uhs)".into()))?;
 
     // 2. XSTS token
-    let xsts: XblResponse = client
+    let xsts_resp = client
         .post("https://xsts.auth.xboxlive.com/xsts/authorize")
         .json(&serde_json::json!({
             "Properties": {
@@ -297,22 +297,49 @@ async fn exchange_ms_token_for_minecraft(
             "TokenType": "JWT"
         }))
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
 
+    if !xsts_resp.status().is_success() {
+        let status = xsts_resp.status();
+        let body = xsts_resp.text().await.unwrap_or_default();
+        if body.contains("2148916233") {
+            return Err(LauncherError::Auth(
+                "This Microsoft account has no Xbox profile yet. Sign in once at xbox.com to create a Gamertag, then retry.".into(),
+            ));
+        }
+        if body.contains("2148916238") {
+            return Err(LauncherError::Auth(
+                "This is a child Microsoft account and must be added to a Microsoft Family by an adult before signing in.".into(),
+            ));
+        }
+        return Err(LauncherError::Auth(format!(
+            "Xbox XSTS authorization failed ({status}): {body}"
+        )));
+    }
+    let xsts: XblResponse = xsts_resp.json().await?;
+
     // 3. Minecraft Services access token
-    let mc_auth: McLoginResponse = client
+    let mc_resp = client
         .post("https://api.minecraftservices.com/authentication/login_with_xbox")
         .json(&serde_json::json!({
             "identityToken": format!("XBL3.0 x={uhs};{}", xsts.token)
         }))
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+
+    if !mc_resp.status().is_success() {
+        let status = mc_resp.status();
+        let body = mc_resp.text().await.unwrap_or_default();
+        if status.as_u16() == 403 {
+            return Err(LauncherError::Auth(format!(
+                "Minecraft Services rejected this Azure Client ID (403 — Mojang API approval pending/required). Details: {body}"
+            )));
+        }
+        return Err(LauncherError::Auth(format!(
+            "Minecraft login_with_xbox failed ({status}): {body}"
+        )));
+    }
+    let mc_auth: McLoginResponse = mc_resp.json().await?;
 
     // 4. Minecraft profile (UUID & username)
     let profile: McProfileResponse = client
