@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RedLaunch
+GenericName=Minecraft Launcher
+Comment=Fast, modern Rust + Slint Minecraft Launcher
+Exec=redlaunch
+Icon=redlaunch
+Terminal=false
+Categories=Game;
+Keywords=minecraft;launcher;modpack;modrinth;curseforge;
+StartupWMClass=launcher-ui

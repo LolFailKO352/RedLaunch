@@ -23,19 +23,15 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             platform_label: windows-x86_64
-            archive_ext: zip
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             platform_label: linux-x86_64
-            archive_ext: tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
             platform_label: macos-arm64
-            archive_ext: tar.gz
           - os: macos-latest
             target: x86_64-apple-darwin
             platform_label: macos-x86_64
-            archive_ext: tar.gz
 
     runs-on: ${{ matrix.os }}
 
@@ -82,40 +78,80 @@ jobs:
           REDLAUNCH_CF_PROXY_URL: ${{ secrets.REDLAUNCH_CF_PROXY_URL }}
         run: cargo build --release --target ${{ matrix.target }} -p launcher-ui
 
-      - name: Package Windows archive
+      - name: Package Windows Installer (.exe) & Portable (.zip)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $tag = "${{ steps.tag.outputs.name }}"
+          $ver = $tag.TrimStart('v')
           $stage = "dist/RedLaunch-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "dist/out" | Out-Null
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          # 1. Portable ZIP
           Copy-Item "target/${{ matrix.target }}/release/launcher-ui.exe" "$stage/RedLaunch.exe"
           Copy-Item "README.md" "$stage/README.md"
-          Compress-Archive -Path "$stage/*" -DestinationPath "dist/RedLaunch-$tag-windows-x86_64.zip" -Force
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/out/RedLaunch-$tag-windows-x86_64-portable.zip" -Force
 
-      - name: Package Linux archive
+          # 2. Inno Setup Native Installer (.exe)
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $exeFull = (Resolve-Path "target/${{ matrix.target }}/release/launcher-ui.exe").Path
+          $outDir = (Resolve-Path "dist/out").Path
+          & $iscc "/DAppVersion=$ver" "/DSourceExe=$exeFull" "/O$outDir" "packaging/windows/redlaunch.iss"
+
+      - name: Package Linux Installer (.deb) & Portable (.tar.gz)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           TAG="${{ steps.tag.outputs.name }}"
+          VER="${TAG#v}"
+          mkdir -p dist/out
+
+          # 1. Portable tar.gz
           STAGE="dist/RedLaunch-${TAG}-linux-x86_64"
           mkdir -p "$STAGE"
           cp "target/${{ matrix.target }}/release/launcher-ui" "$STAGE/redlaunch"
           chmod +x "$STAGE/redlaunch"
           cp README.md "$STAGE/README.md"
-          tar -czf "dist/RedLaunch-${TAG}-linux-x86_64.tar.gz" -C dist "RedLaunch-${TAG}-linux-x86_64"
+          tar -czf "dist/out/RedLaunch-${TAG}-linux-x86_64-portable.tar.gz" -C dist "RedLaunch-${TAG}-linux-x86_64"
 
-      - name: Package macOS .app bundle archive
+          # 2. Native Debian/Ubuntu .deb package
+          DEB="dist/deb-pkg"
+          mkdir -p "$DEB/DEBIAN" "$DEB/usr/bin" "$DEB/usr/share/applications" "$DEB/usr/share/icons/hicolor/scalable/apps"
+          cp "target/${{ matrix.target }}/release/launcher-ui" "$DEB/usr/bin/redlaunch"
+          chmod 755 "$DEB/usr/bin/redlaunch"
+          cp packaging/linux/redlaunch.desktop "$DEB/usr/share/applications/redlaunch.desktop"
+          cp crates/launcher-ui/ui/icons/logo.svg "$DEB/usr/share/icons/hicolor/scalable/apps/redlaunch.svg"
+          cat > "$DEB/DEBIAN/control" <<EOF
+          Package: redlaunch
+          Version: ${VER}
+          Section: games
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Deeemon <lolfail352@gmail.com>
+          Homepage: https://github.com/LolFailKO352/RedLaunch
+          Description: Fast, modern cross-platform Minecraft launcher written in Rust + Slint
+           RedLaunch supports isolated instances, Vanilla/Fabric/Quilt/Forge/NeoForge,
+           Modrinth/CurseForge/FTB/ATLauncher/Technic modpacks, content editing,
+           user reviews, automatic Mojang Java runtimes, and live themes.
+          EOF
+          dpkg-deb --build "$DEB" "dist/out/RedLaunch-${TAG}-linux-amd64.deb"
+
+      - name: Package macOS Installer (.dmg) & Archive (.tar.gz)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           TAG="${{ steps.tag.outputs.name }}"
           LABEL="${{ matrix.platform_label }}"
-          APP_DIR="dist/RedLaunch-${TAG}-${LABEL}/RedLaunch.app"
+          mkdir -p dist/out
+          DMG_STAGE="dist/dmg-${LABEL}"
+          APP_DIR="${DMG_STAGE}/RedLaunch.app"
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
           cp "target/${{ matrix.target }}/release/launcher-ui" "$APP_DIR/Contents/MacOS/RedLaunch"
           chmod +x "$APP_DIR/Contents/MacOS/RedLaunch"
-          cp README.md "dist/RedLaunch-${TAG}-${LABEL}/README.md"
           cat > "$APP_DIR/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -132,13 +168,19 @@ jobs:
           </dict>
           </plist>
           EOF
-          tar -czf "dist/RedLaunch-${TAG}-${LABEL}.tar.gz" -C dist "RedLaunch-${TAG}-${LABEL}"
 
-      - name: Upload release asset artifact
+          # 1. Native macOS .dmg installer (drag RedLaunch.app -> Applications)
+          ln -s /Applications "${DMG_STAGE}/Applications"
+          hdiutil create -volname "RedLaunch ${TAG}" -srcfolder "${DMG_STAGE}" -ov -format UDZO "dist/out/RedLaunch-${TAG}-${LABEL}.dmg"
+
+          # 2. Portable .tar.gz archive
+          tar -czf "dist/out/RedLaunch-${TAG}-${LABEL}.tar.gz" -C "${DMG_STAGE}" "RedLaunch.app"
+
+      - name: Upload release asset artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.platform_label }}
-          path: dist/*.${{ matrix.archive_ext }}
+          path: dist/out/*
 
   publish-release:
     needs: build-release
@@ -174,22 +216,25 @@ jobs:
 
           Fast, native, lightweight Minecraft launcher written in 100% pure Rust + Slint UI (no Electron / no WebView).
 
+          ### Downloads & Native Installers
+          | Platform | Installer (Recommended) | Portable |
+          |---|---|---|
+          | **Windows (x64)** | `RedLaunch-*-windows-x86_64-setup.exe` *(CZ/EN wizard, Start Menu & Desktop shortcut, Uninstaller)* | `RedLaunch-*-windows-x86_64-portable.zip` |
+          | **Linux (Debian/Ubuntu/Mint)** | `RedLaunch-*-linux-amd64.deb` *(adds menu entry & icon)* | `RedLaunch-*-linux-x86_64-portable.tar.gz` |
+          | **macOS (Apple Silicon M1–M4)** | `RedLaunch-*-macos-arm64.dmg` *(drag `RedLaunch.app` → `Applications`)* | `RedLaunch-*-macos-arm64.tar.gz` |
+          | **macOS (Intel)** | `RedLaunch-*-macos-x86_64.dmg` *(drag `RedLaunch.app` → `Applications`)* | `RedLaunch-*-macos-x86_64.tar.gz` |
+
           ### Highlights
           - **Instances & Isolation:** Per-instance `.minecraft` directories, Vanilla, Fabric, Quilt, Forge, NeoForge & LiteLoader support, per-instance RAM/Java/JVM settings, duplicate & delete.
           - **Built-in Content Editor:** Manage Mods, Resource Packs, Shader Packs & Worlds (enable/disable, delete, open folder, 1-click install).
           - **Discover & User Reviews:** Browse & 1-click install from Modrinth, CurseForge, FTB, ATLauncher & Technic with live thumbnails and 1–5 ★ user reviews.
           - **Automatic Mojang Java Runtimes:** Automatically downloads and verifies the right official Mojang Java runtime (Java 8 / 17 / 21 / 25) per Minecraft version.
           - **Responsive UI & 7 Live Themes:** Crimson Dark, OLED Black, Emerald Craft, Nord Frost, Catppuccin Mocha, Sunset Amber & Daylight Clean + 8 accent colors + Cozy/Compact cards + corner & sidebar customization.
-          - **Accounts:** Offline accounts + 1-click browser Microsoft OAuth2 sign-in *(note: official Microsoft login requires Mojang AppID allowlist approval — see README)*.
-
-          ### Downloads
-          - **Windows (x64):** `RedLaunch-*-windows-x86_64.zip` — extract and run `RedLaunch.exe`
-          - **Linux (x64):** `RedLaunch-*-linux-x86_64.tar.gz` — extract and run `./redlaunch`
-          - **macOS (Apple Silicon):** `RedLaunch-*-macos-arm64.tar.gz` — extract and open `RedLaunch.app`
-          - **macOS (Intel):** `RedLaunch-*-macos-x86_64.tar.gz` — extract and open `RedLaunch.app`
+          - **Accounts:** Offline accounts + 1-click browser Microsoft OAuth2 sign-in *(note: official Microsoft login awaits Mojang AppID allowlist approval via `aka.ms/mce-reviewappid`)*.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "${{ github.repository }}" --notes-file release_notes.md
             gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
           else
             gh release create "$TAG" release-assets/* \
