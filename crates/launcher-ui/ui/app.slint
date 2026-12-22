@@ -1,0 +1,1123 @@
+import { ComboBox, LineEdit, ScrollView, CheckBox, SpinBox, ProgressIndicator } from "std-widgets.slint";
+
+export struct InstanceItem {
+    id: string,
+    name: string,
+    group: string,
+    mc-version: string,
+    loader: string,
+    loader-version: string,
+}
+
+export struct AccountItem {
+    id: string,
+    username: string,
+    kind: string,
+    active: bool,
+}
+
+export struct ModItem {
+    file-name: string,
+    enabled: bool,
+    size-label: string,
+}
+
+export struct CatalogItemUi {
+    id: string,
+    provider: string,
+    title: string,
+    author: string,
+    description: string,
+    downloads: string,
+    is-modpack: bool,
+}
+
+export struct JavaItemUi {
+    path: string,
+    label: string,
+}
+
+component SideNavItem inherits Rectangle {
+    in property <string> badge;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: 40px;
+    border-radius: 8px;
+    background: active ? #1e293b : (touch.has-hover ? #161c28 : transparent);
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: start;
+
+        Rectangle {
+            width: 3px;
+            height: 20px;
+            y: 10px;
+            border-radius: 2px;
+            background: active ? #10b981 : transparent;
+        }
+
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            y: 8px;
+            border-radius: 6px;
+            background: active ? #10b981 : #1f2636;
+            Text {
+                text: root.badge;
+                color: active ? #052e16 : #94a3b8;
+                font-size: 11px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: active ? #f8fafc : #94a3b8;
+            font-size: 13px;
+            font-weight: active ? 700 : 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <color> bg: #1e2534;
+    in property <color> bg-hover: #2a3448;
+    in property <color> fg: #f8fafc;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 8px;
+    background: !enabled ? #161a24 : (touch.has-hover ? bg-hover : bg);
+    border-width: 1px;
+    border-color: !enabled ? #1f2533 : (touch.has-hover ? #475569 : #2b3548);
+    opacity: enabled ? 1.0 : 0.45;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.label;
+        color: root.fg;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "RedLaunch";
+    preferred-width: 1220px;
+    preferred-height: 780px;
+    min-width: 960px;
+    min-height: 620px;
+    background: #0d1017;
+
+    // Navigation & global state
+    in-out property <int> active-tab: 0;
+    in-out property <string> status-text: "Ready";
+    in-out property <float> progress-value: 0.0;
+    in-out property <bool> progress-visible: false;
+    in-out property <string> active-account-label: "No account";
+    in-out property <bool> game-running: false;
+
+    // Instances tab
+    in-out property <[InstanceItem]> instances: [];
+    in-out property <int> selected-instance-index: -1;
+    in-out property <string> instance-filter: "";
+    in-out property <bool> show-new-instance: false;
+    in-out property <bool> show-mods-panel: false;
+    in-out property <[ModItem]> installed-mods: [];
+
+    // New Instance form
+    in-out property <string> new-inst-name: "";
+    in-out property <string> new-inst-group: "Default";
+    in-out property <[string]> mc-versions: ["1.21.4", "1.21.1", "1.20.4", "1.20.1"];
+    in-out property <string> new-inst-mc-version: "1.21.4";
+    in-out property <bool> include-snapshots: false;
+    in-out property <string> new-inst-loader: "Fabric";
+
+    // Browser tab (Modpacks & Mods)
+    in-out property <string> browser-provider: "Modrinth";
+    in-out property <string> browser-kind: "Modpacks";
+    in-out property <string> browser-query: "";
+    in-out property <[CatalogItemUi]> catalog-items: [];
+
+    // Accounts tab
+    in-out property <[AccountItem]> accounts: [];
+    in-out property <string> offline-username: "";
+    in-out property <string> ms-device-code: "";
+    in-out property <string> ms-verification-url: "";
+    in-out property <string> ms-auth-status: "";
+
+    // Console tab
+    in-out property <string> console-log: "[RedLaunch] Ready.\n";
+
+    // Settings tab
+    in-out property <[JavaItemUi]> detected-javas: [];
+    in-out property <string> cfg-java-path: "";
+    in-out property <int> cfg-min-ram: 1024;
+    in-out property <int> cfg-max-ram: 4096;
+    in-out property <string> cfg-jvm-args: "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions";
+    in-out property <string> cfg-ms-client-id: "";
+    in-out property <string> cfg-cf-api-key: "";
+
+    // Callbacks
+    callback refresh-instances();
+    callback filter-instances(string);
+    callback select-instance(int);
+    callback create-instance(string, string, string, string);
+    callback toggle-snapshots(bool);
+    callback launch-selected();
+    callback kill-game();
+    callback open-instance-folder();
+    callback duplicate-selected();
+    callback delete-selected();
+    callback load-mods-for-selected();
+    callback toggle-mod(string);
+    callback delete-mod(string);
+
+    callback search-catalog(string, string, string);
+    callback install-catalog-item(string, string, bool);
+
+    callback add-offline-account(string);
+    callback start-ms-login();
+    callback open-url(string);
+    callback set-active-account(string);
+    callback remove-account(string);
+
+    callback clear-console();
+
+    callback rescan-java();
+    callback select-detected-java(string);
+    callback save-settings(string, int, int, string, string, string);
+    callback open-data-folder();
+
+    pure function loader-color(loader: string) -> color {
+        if (loader == "Fabric") { return #eab308; }
+        if (loader == "Quilt") { return #a855f7; }
+        if (loader == "Forge") { return #f97316; }
+        if (loader == "NeoForge") { return #ef4444; }
+        if (loader == "LiteLoader") { return #06b6d4; }
+        return #10b981;
+    }
+
+    VerticalLayout {
+        spacing: 0px;
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            // ===== LEFT NAVIGATION RAIL (Modern Modrinth/Prism Hybrid) =====
+            Rectangle {
+                width: 214px;
+                background: #121620;
+                border-width: 1px;
+                border-color: #1e2433;
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        spacing: 14px;
+
+                        // Brand header
+                        HorizontalLayout {
+                            spacing: 10px;
+                            padding-left: 4px;
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 9px;
+                                background: #10b981;
+                                Text {
+                                    text: "RL";
+                                    color: #052e16;
+                                    font-size: 14px;
+                                    font-weight: 900;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "RedLaunch"; color: #f8fafc; font-size: 15px; font-weight: 800; }
+                                Text { text: "Native Launcher"; color: #64748b; font-size: 11px; }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: #1e2433; }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            SideNavItem { badge: "IN"; label: "Instances"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
+                            SideNavItem { badge: "DS"; label: "Discover Packs"; active: root.active-tab == 1; clicked => { root.active-tab = 1; } }
+                            SideNavItem { badge: "AC"; label: "Accounts"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
+                            SideNavItem { badge: "LG"; label: "Console"; active: root.active-tab == 3; clicked => { root.active-tab = 3; } }
+                            SideNavItem { badge: "ST"; label: "Settings"; active: root.active-tab == 4; clicked => { root.active-tab = 4; } }
+                        }
+                    }
+
+                    // Active Account footer pill
+                    Rectangle {
+                        height: 54px;
+                        border-radius: 10px;
+                        background: #181e2c;
+                        border-width: 1px;
+                        border-color: #263044;
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.active-tab = 2; }
+                        }
+
+                        VerticalLayout {
+                            padding: 10px;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: "ACTIVE ACCOUNT"; color: #64748b; font-size: 10px; font-weight: 700; }
+                            Text { text: root.active-account-label; color: #e2e8f0; font-size: 12px; font-weight: 600; overflow: elide; }
+                        }
+                    }
+                }
+            }
+
+            // ===== MAIN CONTENT AREA =====
+
+            // TAB 0: INSTANCES
+            if root.active-tab == 0: HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 0px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    padding: 20px;
+                    spacing: 14px;
+
+                    // Header bar
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: space-between;
+
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Instances"; color: #f8fafc; font-size: 22px; font-weight: 800; }
+                            Text { text: "Double-click any instance to launch immediately"; color: #64748b; font-size: 12px; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: center;
+                            LineEdit {
+                                width: 200px;
+                                text <=> root.instance-filter;
+                                placeholder-text: "Filter instances...";
+                                edited(val) => { root.filter-instances(val); }
+                            }
+                            ActionButton {
+                                label: root.show-new-instance ? "Close" : "+ New Instance";
+                                bg: #10b981;
+                                bg-hover: #34d399;
+                                fg: #052e16;
+                                width: 132px;
+                                clicked => {
+                                    root.show-new-instance = !root.show-new-instance;
+                                    if (root.show-new-instance) { root.show-mods-panel = false; }
+                                }
+                            }
+                            ActionButton {
+                                label: "Refresh";
+                                width: 80px;
+                                clicked => { root.refresh-instances(); }
+                            }
+                        }
+                    }
+
+                    // Inline New Instance Drawer
+                    if root.show-new-instance: Rectangle {
+                        background: #141925;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #293548;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+
+                            Text { text: "Create New Instance"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 4px;
+                                    Text { text: "Instance Name"; color: #94a3b8; font-size: 12px; }
+                                    LineEdit { text <=> root.new-inst-name; placeholder-text: "e.g. Survival 1.21.4"; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: "Group"; color: #94a3b8; font-size: 12px; }
+                                    LineEdit { text <=> root.new-inst-group; placeholder-text: "Default"; }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: "Minecraft Version"; color: #94a3b8; font-size: 12px; }
+                                    ComboBox { model: root.mc-versions; current-value <=> root.new-inst-mc-version; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: "Mod Loader"; color: #94a3b8; font-size: 12px; }
+                                    ComboBox {
+                                        model: ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "LiteLoader"];
+                                        current-value <=> root.new-inst-loader;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: end;
+                                    CheckBox {
+                                        text: "Snapshots";
+                                        checked <=> root.include-snapshots;
+                                        toggled => { root.toggle-snapshots(root.include-snapshots); }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 8px;
+                                ActionButton { label: "Cancel"; width: 88px; clicked => { root.show-new-instance = false; } }
+                                ActionButton {
+                                    label: "Create Instance";
+                                    bg: #10b981;
+                                    bg-hover: #34d399;
+                                    fg: #052e16;
+                                    width: 142px;
+                                    clicked => {
+                                        root.create-instance(
+                                            root.new-inst-name,
+                                            root.new-inst-group,
+                                            root.new-inst-mc-version,
+                                            root.new-inst-loader
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Inline Mods Manager Panel
+                    if root.show-mods-panel: Rectangle {
+                        background: #141925;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #293548;
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text { text: "Installed Mods"; color: #f8fafc; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton {
+                                        label: "+ Download Mods (Modrinth)";
+                                        bg: #2563eb;
+                                        bg-hover: #3b82f6;
+                                        width: 196px;
+                                        clicked => {
+                                            root.browser-provider = "Modrinth";
+                                            root.browser-kind = "Mods";
+                                            root.active-tab = 1;
+                                            root.search-catalog("Modrinth", "Mods", root.browser-query);
+                                        }
+                                    }
+                                    ActionButton { label: "Back"; width: 72px; clicked => { root.show-mods-panel = false; } }
+                                }
+                            }
+
+                            if root.installed-mods.length == 0: Text {
+                                text: "No mods installed yet. Use '+ Download Mods (Modrinth)' or drop .jar files into the instance's mods/ folder.";
+                                color: #94a3b8;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    for m in root.installed-mods: Rectangle {
+                                        height: 44px;
+                                        border-radius: 8px;
+                                        background: #1b2232;
+                                        border-width: 1px;
+                                        border-color: #263044;
+
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            spacing: 10px;
+                                            alignment: space-between;
+
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                Rectangle {
+                                                    width: 8px;
+                                                    height: 8px;
+                                                    y: 18px;
+                                                    border-radius: 4px;
+                                                    background: m.enabled ? #10b981 : #ef4444;
+                                                }
+                                                Text {
+                                                    text: m.file-name;
+                                                    color: m.enabled ? #f1f5f9 : #64748b;
+                                                    font-size: 13px;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                alignment: center;
+                                                Text { text: m.size-label; color: #64748b; font-size: 12px; vertical-alignment: center; }
+                                                ActionButton { label: m.enabled ? "Disable" : "Enable"; width: 74px; height: 28px; clicked => { root.toggle-mod(m.file-name); } }
+                                                ActionButton { label: "Remove"; bg: #7f1d1d; bg-hover: #dc2626; width: 74px; height: 28px; clicked => { root.delete-mod(m.file-name); } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Instance cards list
+                    if !root.show-mods-panel: ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 10px;
+                            alignment: start;
+
+                            if root.instances.length == 0: Rectangle {
+                                height: 140px;
+                                border-radius: 12px;
+                                background: #141925;
+                                border-width: 1px;
+                                border-color: #222b3d;
+                                Text {
+                                    text: "No instances yet.\nClick '+ New Instance' or install a modpack from 'Discover Packs'.";
+                                    color: #94a3b8;
+                                    font-size: 14px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            for inst[idx] in root.instances: Rectangle {
+                                height: 72px;
+                                border-radius: 12px;
+                                background: idx == root.selected-instance-index ? #1a2438 : (card-touch.has-hover ? #161d2c : #131823);
+                                border-width: idx == root.selected-instance-index ? 2px : 1px;
+                                border-color: idx == root.selected-instance-index ? #10b981 : #222b3d;
+
+                                card-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-instance(idx); }
+                                    double-clicked => {
+                                        root.select-instance(idx);
+                                        root.launch-selected();
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 14px;
+                                    alignment: space-between;
+
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        Rectangle {
+                                            width: 44px;
+                                            height: 44px;
+                                            y: 14px;
+                                            border-radius: 10px;
+                                            background: root.loader-color(inst.loader);
+                                            Text {
+                                                text: "MC";
+                                                color: #0b0f17;
+                                                font-size: 14px;
+                                                font-weight: 900;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 3px;
+                                            Text { text: inst.name; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                                            Text {
+                                                text: inst.group + "  •  Minecraft " + inst.mc-version;
+                                                color: #94a3b8;
+                                                font-size: 12px;
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        height: 26px;
+                                        y: 23px;
+                                        border-radius: 13px;
+                                        background: #1d2536;
+                                        border-width: 1px;
+                                        border-color: root.loader-color(inst.loader);
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            Text {
+                                                text: inst.loader;
+                                                color: root.loader-color(inst.loader);
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right Prism-style Inspector Sidebar
+                Rectangle {
+                    width: 260px;
+                    background: #121620;
+                    border-width: 1px;
+                    border-color: #1e2433;
+
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        alignment: start;
+
+                        Text { text: "SELECTED INSTANCE"; color: #64748b; font-size: 10px; font-weight: 700; }
+
+                        Text {
+                            text: root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length
+                                ? root.instances[root.selected-instance-index].name
+                                : "None selected";
+                            color: #f8fafc;
+                            font-size: 17px;
+                            font-weight: 800;
+                            wrap: word-wrap;
+                        }
+
+                        if root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length: Text {
+                            text: "Minecraft " + root.instances[root.selected-instance-index].mc-version + " • " + root.instances[root.selected-instance-index].loader;
+                            color: #94a3b8;
+                            font-size: 12px;
+                        }
+
+                        Rectangle { height: 6px; }
+
+                        if !root.game-running: ActionButton {
+                            label: "Play";
+                            bg: #10b981;
+                            bg-hover: #34d399;
+                            fg: #052e16;
+                            height: 44px;
+                            enabled: root.selected-instance-index >= 0;
+                            clicked => { root.launch-selected(); }
+                        }
+
+                        if root.game-running: ActionButton {
+                            label: "Kill Game";
+                            bg: #dc2626;
+                            bg-hover: #ef4444;
+                            height: 44px;
+                            clicked => { root.kill-game(); }
+                        }
+
+                        Rectangle { height: 4px; }
+
+                        ActionButton {
+                            label: "Manage Mods";
+                            enabled: root.selected-instance-index >= 0;
+                            clicked => {
+                                root.show-new-instance = false;
+                                root.show-mods-panel = true;
+                                root.load-mods-for-selected();
+                            }
+                        }
+
+                        ActionButton {
+                            label: "Open .minecraft Folder";
+                            enabled: root.selected-instance-index >= 0;
+                            clicked => { root.open-instance-folder(); }
+                        }
+
+                        ActionButton {
+                            label: "Duplicate Instance";
+                            enabled: root.selected-instance-index >= 0;
+                            clicked => { root.duplicate-selected(); }
+                        }
+
+                        ActionButton {
+                            label: "Open Console";
+                            clicked => { root.active-tab = 3; }
+                        }
+
+                        Rectangle { height: 14px; }
+
+                        ActionButton {
+                            label: "Delete Instance";
+                            bg: #3b151a;
+                            bg-hover: #991b1b;
+                            fg: #fca5a5;
+                            enabled: root.selected-instance-index >= 0;
+                            clicked => { root.delete-selected(); }
+                        }
+                    }
+                }
+            }
+
+            // TAB 1: DISCOVER MODPACKS & MODS
+            if root.active-tab == 1: VerticalLayout {
+                horizontal-stretch: 1;
+                padding: 20px;
+                spacing: 14px;
+
+                VerticalLayout {
+                    spacing: 2px;
+                    Text { text: "Discover Modpacks & Mods"; color: #f8fafc; font-size: 22px; font-weight: 800; }
+                    Text { text: "Search across Modrinth, CurseForge, FTB, ATLauncher, and Technic"; color: #64748b; font-size: 12px; }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    ComboBox {
+                        width: 148px;
+                        model: ["Modrinth", "CurseForge", "FTB", "ATLauncher", "Technic"];
+                        current-value <=> root.browser-provider;
+                    }
+                    ComboBox {
+                        width: 128px;
+                        model: ["Modpacks", "Mods"];
+                        current-value <=> root.browser-kind;
+                    }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.browser-query;
+                        placeholder-text: "Search Sodium, Fabulously Optimized, Create, All the Mods...";
+                        accepted => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
+                    }
+                    ActionButton {
+                        label: "Search";
+                        bg: #2563eb;
+                        bg-hover: #3b82f6;
+                        width: 100px;
+                        clicked => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
+                    }
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 10px;
+                        alignment: start;
+
+                        if root.catalog-items.length == 0: Rectangle {
+                            height: 110px;
+                            border-radius: 12px;
+                            background: #141925;
+                            border-width: 1px;
+                            border-color: #222b3d;
+                            Text {
+                                text: "Pick a source above and click Search to discover modpacks or mods.";
+                                color: #94a3b8;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        for item in root.catalog-items: Rectangle {
+                            min-height: 82px;
+                            border-radius: 12px;
+                            background: #141925;
+                            border-width: 1px;
+                            border-color: #222b3d;
+
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 14px;
+                                alignment: space-between;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: item.title; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                                        Text {
+                                            text: "by " + item.author + "  •  " + item.provider + "  •  " + item.downloads + " downloads";
+                                            color: #64748b;
+                                            font-size: 12px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text { text: item.description; color: #cbd5e1; font-size: 12px; wrap: word-wrap; }
+                                }
+
+                                ActionButton {
+                                    label: item.is-modpack ? "Install Pack" : "Install Mod";
+                                    bg: #10b981;
+                                    bg-hover: #34d399;
+                                    fg: #052e16;
+                                    width: 116px;
+                                    clicked => { root.install-catalog-item(item.provider, item.id, item.is-modpack); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 2: ACCOUNTS
+            if root.active-tab == 2: HorizontalLayout {
+                horizontal-stretch: 1;
+                padding: 20px;
+                spacing: 18px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 12px;
+                    Text { text: "Accounts"; color: #f8fafc; font-size: 22px; font-weight: 800; }
+
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+
+                            if root.accounts.length == 0: Rectangle {
+                                height: 96px;
+                                border-radius: 12px;
+                                background: #141925;
+                                border-width: 1px;
+                                border-color: #222b3d;
+                                Text {
+                                    text: "No accounts saved yet. Add an Offline account or sign in with Microsoft on the right.";
+                                    color: #94a3b8;
+                                    font-size: 13px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            for acc in root.accounts: Rectangle {
+                                height: 60px;
+                                border-radius: 10px;
+                                background: acc.active ? #1a2438 : #141925;
+                                border-width: 1px;
+                                border-color: acc.active ? #10b981 : #222b3d;
+
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    alignment: space-between;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: acc.username; color: #f8fafc; font-size: 14px; font-weight: 700; }
+                                        Text { text: acc.kind + (acc.active ? " • Active" : ""); color: acc.active ? #10b981 : #64748b; font-size: 11px; }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: center;
+                                        ActionButton { label: "Use"; width: 68px; height: 30px; enabled: !acc.active; clicked => { root.set-active-account(acc.id); } }
+                                        ActionButton { label: "Remove"; bg: #3b151a; bg-hover: #991b1b; fg: #fca5a5; width: 78px; height: 30px; clicked => { root.remove-account(acc.id); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: 390px;
+                    spacing: 14px;
+                    alignment: start;
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: #141925;
+                        border-width: 1px;
+                        border-color: #222b3d;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            Text { text: "Microsoft Account (Official)"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                            Text {
+                                text: "Sign in via Microsoft OAuth Device Code (Xbox Live -> XSTS -> Minecraft). Set your Azure Client ID in Settings first.";
+                                color: #94a3b8;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            ActionButton { label: "Sign in with Microsoft"; bg: #2563eb; bg-hover: #3b82f6; clicked => { root.start-ms-login(); } }
+
+                            if root.ms-device-code != "": Rectangle {
+                                border-radius: 8px;
+                                background: #1c263b;
+                                border-width: 1px;
+                                border-color: #3b82f6;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 6px;
+                                    Text { text: "Code: " + root.ms-device-code; color: #34d399; font-size: 18px; font-weight: 800; }
+                                    Text { text: root.ms-verification-url; color: #93c5fd; font-size: 12px; }
+                                    ActionButton { label: "Open Browser"; height: 30px; clicked => { root.open-url(root.ms-verification-url); } }
+                                }
+                            }
+
+                            if root.ms-auth-status != "": Text { text: root.ms-auth-status; color: #fbbf24; font-size: 12px; wrap: word-wrap; }
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: #141925;
+                        border-width: 1px;
+                        border-color: #222b3d;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            Text { text: "Offline Account (Local / LAN)"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                            LineEdit {
+                                text <=> root.offline-username;
+                                placeholder-text: "Player username";
+                                accepted => { root.add-offline-account(root.offline-username); }
+                            }
+                            ActionButton {
+                                label: "Add Offline Account";
+                                bg: #10b981;
+                                bg-hover: #34d399;
+                                fg: #052e16;
+                                clicked => { root.add-offline-account(root.offline-username); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 3: CONSOLE
+            if root.active-tab == 3: VerticalLayout {
+                horizontal-stretch: 1;
+                padding: 20px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text { text: "Live Game Console"; color: #f8fafc; font-size: 22px; font-weight: 800; vertical-alignment: center; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if root.game-running: ActionButton { label: "Kill Game"; bg: #dc2626; bg-hover: #ef4444; width: 100px; clicked => { root.kill-game(); } }
+                        ActionButton { label: "Clear Log"; width: 96px; clicked => { root.clear-console(); } }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 12px;
+                    background: #090b10;
+                    border-width: 1px;
+                    border-color: #1e2433;
+
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 14px;
+                            alignment: start;
+                            Text {
+                                text: root.console-log;
+                                color: #cbd5e1;
+                                font-family: "Consolas";
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 4: SETTINGS
+            if root.active-tab == 4: ScrollView {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Text { text: "Settings"; color: #f8fafc; font-size: 22px; font-weight: 800; }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: #141925;
+                        border-width: 1px;
+                        border-color: #222b3d;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text { text: "Java Runtime & Memory"; color: #f8fafc; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+                                ActionButton { label: "Rescan Java"; width: 112px; height: 30px; clicked => { root.rescan-java(); } }
+                            }
+
+                            Text { text: "Default Java executable (blank = automatic best match per MC version):"; color: #94a3b8; font-size: 12px; }
+                            LineEdit { text <=> root.cfg-java-path; placeholder-text: "Auto-detect"; }
+
+                            if root.detected-javas.length > 0: VerticalLayout {
+                                spacing: 4px;
+                                Text { text: "Detected Java runtimes (click to use):"; color: #94a3b8; font-size: 12px; }
+                                for j in root.detected-javas: ActionButton {
+                                    label: j.label;
+                                    height: 30px;
+                                    clicked => { root.select-detected-java(j.path); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 18px;
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text { text: "Min Memory (MB)"; color: #94a3b8; font-size: 12px; }
+                                    SpinBox { minimum: 512; maximum: 32768; value <=> root.cfg-min-ram; }
+                                }
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text { text: "Max Memory (MB)"; color: #94a3b8; font-size: 12px; }
+                                    SpinBox { minimum: 1024; maximum: 65536; value <=> root.cfg-max-ram; }
+                                }
+                            }
+
+                            Text { text: "Default JVM Arguments"; color: #94a3b8; font-size: 12px; }
+                            LineEdit { text <=> root.cfg-jvm-args; }
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: #141925;
+                        border-width: 1px;
+                        border-color: #222b3d;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            Text { text: "OAuth & Mod Provider API Keys"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+
+                            Text { text: "Microsoft Azure / Entra App Client ID (for Microsoft OAuth):"; color: #94a3b8; font-size: 12px; }
+                            LineEdit { text <=> root.cfg-ms-client-id; placeholder-text: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"; }
+
+                            Text { text: "CurseForge Core API Key (optional):"; color: #94a3b8; font-size: 12px; }
+                            LineEdit { text <=> root.cfg-cf-api-key; placeholder-text: "$2a$10$..."; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        ActionButton {
+                            label: "Save Settings";
+                            bg: #10b981;
+                            bg-hover: #34d399;
+                            fg: #052e16;
+                            width: 142px;
+                            clicked => {
+                                root.save-settings(
+                                    root.cfg-java-path,
+                                    root.cfg-min-ram,
+                                    root.cfg-max-ram,
+                                    root.cfg-jvm-args,
+                                    root.cfg-ms-client-id,
+                                    root.cfg-cf-api-key
+                                );
+                            }
+                        }
+                        ActionButton {
+                            label: "Open Launcher Data Folder";
+                            width: 210px;
+                            clicked => { root.open-data-folder(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===== BOTTOM STATUS BAR =====
+        Rectangle { height: 1px; background: #1e2433; }
+        Rectangle {
+            height: 30px;
+            background: #10141d;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 12px;
+                alignment: space-between;
+
+                Text {
+                    text: root.status-text;
+                    color: #94a3b8;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+
+                if root.progress-visible: ProgressIndicator {
+                    width: 240px;
+                    height: 10px;
+                    y: 10px;
+                    progress: root.progress-value;
+                }
+            }
+        }
+    }
+}
