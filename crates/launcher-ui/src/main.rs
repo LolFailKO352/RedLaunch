@@ -22,7 +22,7 @@ use launcher_core::updater::{
 use launcher_core::LauncherPaths;
 use reqwest::Client;
 use sha1::{Digest, Sha1};
-use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
@@ -235,25 +235,77 @@ fn main() -> anyhow::Result<()> {
         let state = Arc::clone(&state);
         ui.on_create_instance(move |name, group, mc_ver, loader_str| {
             if let Some(ui) = ui_weak.upgrade() {
+                let ver_trimmed = mc_ver.trim().to_string();
+                if ver_trimmed.is_empty() {
+                    ui.set_new_inst_error("Please select a Minecraft version from the list first.".into());
+                    return;
+                }
                 let mgr = InstanceManager::new(state.paths.clone());
                 let loader = ModLoaderKind::from_label(loader_str.as_str());
+
+                // Auto-name if left blank, and avoid name collisions cleanly
+                let mut final_name = name.trim().to_string();
+                if final_name.is_empty() {
+                    let base = if loader == ModLoaderKind::Vanilla {
+                        format!("Minecraft {ver_trimmed}")
+                    } else {
+                        format!("Minecraft {ver_trimmed} ({})", loader.display_name())
+                    };
+                    let existing: Vec<String> = state
+                        .instances
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .map(|i| i.name.to_ascii_lowercase())
+                        .collect();
+                    if !existing.contains(&base.to_ascii_lowercase()) {
+                        final_name = base;
+                    } else {
+                        let mut n = 2u32;
+                        loop {
+                            let cand = format!("{base} {n}");
+                            if !existing.contains(&cand.to_ascii_lowercase()) {
+                                final_name = cand;
+                                break;
+                            }
+                            n += 1;
+                        }
+                    }
+                }
+
                 match mgr.create(
-                    name.to_string(),
+                    final_name,
                     group.to_string(),
-                    mc_ver.to_string(),
+                    ver_trimmed,
                     loader,
                     None,
                 ) {
                     Ok(inst) => {
+                        let created_id = inst.id.clone();
                         if let Ok(list) = mgr.list() {
                             *state.instances.lock().unwrap() = list;
                         }
                         sync_instances_to_ui(&ui, &state);
+                        // Select the newly created instance automatically
+                        if let Some(pos) = state
+                            .filtered_instances
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .position(|i| i.id == created_id)
+                        {
+                            ui.set_selected_instance_index(pos as i32);
+                        }
                         ui.set_new_inst_name("".into());
+                        ui.set_new_inst_error("".into());
                         ui.set_show_new_instance(false);
                         ui.set_status_text(format!("Created instance '{}'", inst.name).into());
                     }
-                    Err(e) => ui.set_status_text(format!("Error: {e}").into()),
+                    Err(e) => {
+                        let msg = format!("Could not create instance: {e}");
+                        ui.set_new_inst_error(msg.clone().into());
+                        ui.set_status_text(msg.into());
+                    }
                 }
             }
         });
@@ -1337,7 +1389,7 @@ fn sync_mc_versions_to_ui(ui: &MainWindow, state: &AppState) {
     let oldest_first = ui.get_versions_oldest_first();
     let query = ui.get_mc_version_filter().trim().to_ascii_lowercase();
 
-    let mut vers: Vec<SharedString> = manifest
+    let mut vers: Vec<McVersionUi> = manifest
         .versions
         .iter()
         .filter(|v| {
@@ -1350,7 +1402,27 @@ fn sync_mc_versions_to_ui(ui: &MainWindow, state: &AppState) {
             };
             type_ok && (query.is_empty() || v.id.to_ascii_lowercase().contains(&query))
         })
-        .map(|v| SharedString::from(v.id.as_str()))
+        .map(|v| {
+            let (kind_label, is_legacy) = match v.version_type.as_str() {
+                "release" => ("Release", false),
+                "snapshot" => ("Snapshot", false),
+                "old_beta" => ("Beta", true),
+                "old_alpha" => ("Alpha", true),
+                _ => ("Snapshot", false),
+            };
+            let date = v
+                .release_time
+                .split('T')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            McVersionUi {
+                id: v.id.clone().into(),
+                kind_label: kind_label.into(),
+                release_date: date.into(),
+                is_legacy,
+            }
+        })
         .collect();
 
     if oldest_first {
@@ -1359,10 +1431,15 @@ fn sync_mc_versions_to_ui(ui: &MainWindow, state: &AppState) {
 
     let count = vers.len() as i32;
     let current = ui.get_new_inst_mc_version();
-    let keep_current = vers.iter().any(|v| v == &current);
+    let keep_current = !current.is_empty() && vers.iter().any(|v| v.id == current);
     if !keep_current {
-        if let Some(first) = vers.first().cloned() {
-            ui.set_new_inst_mc_version(first);
+        if let Some(first) = vers.first() {
+            ui.set_new_inst_mc_version(first.id.clone());
+            if first.is_legacy {
+                ui.set_new_inst_loader("Vanilla".into());
+            }
+        } else {
+            ui.set_new_inst_mc_version("".into());
         }
     }
     ui.set_mc_version_count(count);

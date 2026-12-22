@@ -246,6 +246,13 @@ export struct BlockedModUi {
     url: string,
 }
 
+export struct McVersionUi {
+    id: string,
+    kind-label: string,
+    release-date: string,
+    is-legacy: bool,
+}
+
 component SideNavItem inherits Rectangle {
     in property <image> nav-icon;
     in property <string> label;
@@ -527,8 +534,9 @@ export component MainWindow inherits Window {
     // New Instance form
     in-out property <string> new-inst-name: "";
     in-out property <string> new-inst-group: "Default";
-    in-out property <[string]> mc-versions: ["1.21.4", "1.21.1", "1.20.4", "1.20.1"];
-    in-out property <string> new-inst-mc-version: "1.21.4";
+    in-out property <[McVersionUi]> mc-versions: [];
+    in-out property <string> new-inst-mc-version: "";
+    in-out property <string> new-inst-error: "";
     in-out property <bool> include-releases: true;
     in-out property <bool> include-snapshots: false;
     in-out property <bool> include-betas: false;
@@ -536,7 +544,7 @@ export component MainWindow inherits Window {
     in-out property <bool> versions-oldest-first: false;
     in-out property <string> mc-version-filter: "";
     in-out property <int> mc-version-count: 0;
-    in-out property <string> new-inst-loader: "Fabric";
+    in-out property <string> new-inst-loader: "Vanilla";
 
     // Discover tab (Modpacks & Mods + Detail & User Reviews)
     in-out property <string> browser-provider: "Modrinth";
@@ -638,6 +646,13 @@ export component MainWindow inherits Window {
     callback download-and-install-update();
     callback toggle-auto-updates(bool);
     callback open-data-folder();
+
+    pure function version-kind-color(kind: string) -> color {
+        if (kind == "Snapshot") { return #f59e0b; }
+        if (kind == "Beta") { return #38bdf8; }
+        if (kind == "Alpha") { return #a855f7; }
+        return #10b981;
+    }
 
     pure function loader-color(loader: string) -> color {
         if (loader == "Fabric") { return #eab308; }
@@ -917,6 +932,8 @@ export component MainWindow inherits Window {
                         border-radius: Theme.radius;
                         border-width: 1px;
                         border-color: Theme.border;
+                        vertical-stretch: 1;
+                        min-height: 0px;
 
                         VerticalLayout {
                             padding: 14px;
@@ -929,8 +946,8 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 2;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Instance Name"; color: Theme.text-muted; font-size: 12px; }
-                                    LineEdit { text <=> root.new-inst-name; placeholder-text: "e.g. Survival 1.21.4"; }
+                                    Text { text: "Instance Name (optional — auto-named if blank)"; color: Theme.text-muted; font-size: 12px; overflow: elide; }
+                                    LineEdit { text <=> root.new-inst-name; placeholder-text: root.new-inst-mc-version != "" ? ("Minecraft " + root.new-inst-mc-version) : "e.g. Beta 1.7.3"; }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
@@ -938,29 +955,6 @@ export component MainWindow inherits Window {
                                     spacing: 4px;
                                     Text { text: "Group"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.new-inst-group; placeholder-text: "Default"; }
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 10px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 4px;
-                                    HorizontalLayout {
-                                        alignment: space-between;
-                                        Text { text: "Minecraft Version (" + root.mc-version-count + ")"; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
-                                        ActionButton {
-                                            label: root.versions-oldest-first ? "Oldest ↑" : "Newest ↓";
-                                            height: 22px;
-                                            width: 82px;
-                                            clicked => {
-                                                root.versions-oldest-first = !root.versions-oldest-first;
-                                                root.refresh-mc-versions();
-                                            }
-                                        }
-                                    }
-                                    ComboBox { model: root.mc-versions; current-value <=> root.new-inst-mc-version; }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
@@ -974,53 +968,187 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            HorizontalLayout {
-                                spacing: 10px;
-                                LineEdit {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    text <=> root.mc-version-filter;
-                                    placeholder-text: "Filter version (e.g. 1.12.2, b1.7.3, a1.2.6, 24w...)";
-                                    edited => { root.refresh-mc-versions(); }
+                            // Version filters & search bar
+                            VerticalLayout {
+                                vertical-stretch: 1;
+                                min-height: 0px;
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: space-between;
+                                    Text {
+                                        text: "Minecraft Version (" + root.mc-version-count + ") • Selected: " + (root.new-inst-mc-version != "" ? root.new-inst-mc-version : "None");
+                                        color: Theme.text-primary;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        overflow: elide;
+                                    }
+                                    ActionButton {
+                                        label: root.versions-oldest-first ? "Oldest ↑" : "Newest ↓";
+                                        height: 24px;
+                                        width: 84px;
+                                        clicked => {
+                                            root.versions-oldest-first = !root.versions-oldest-first;
+                                            root.refresh-mc-versions();
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        text <=> root.mc-version-filter;
+                                        placeholder-text: "Search version (e.g. 1.21.4, b1.7.3, a1.2.6, 25w, rd-)...";
+                                        edited => { root.refresh-mc-versions(); }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    alignment: start;
+                                    CheckBox {
+                                        text: "Releases";
+                                        checked <=> root.include-releases;
+                                        toggled => { root.refresh-mc-versions(); }
+                                    }
+                                    CheckBox {
+                                        text: "Snapshots";
+                                        checked <=> root.include-snapshots;
+                                        toggled => { root.refresh-mc-versions(); }
+                                    }
+                                    CheckBox {
+                                        text: "Beta";
+                                        checked <=> root.include-betas;
+                                        toggled => { root.refresh-mc-versions(); }
+                                    }
+                                    CheckBox {
+                                        text: "Alpha";
+                                        checked <=> root.include-alphas;
+                                        toggled => { root.refresh-mc-versions(); }
+                                    }
+                                }
+
+                                // Scrollable Minecraft Version Picker (handles 1,000+ versions smoothly!)
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    min-height: 120px;
+                                    border-radius: Theme.btn-radius;
+                                    background: Theme.surface-subtle;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    clip: true;
+
+                                    if root.mc-versions.length == 0: Text {
+                                        text: "No versions match your current filters.";
+                                        color: Theme.text-muted;
+                                        font-size: 12px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+
+                                    if root.mc-versions.length > 0: ScrollView {
+                                        VerticalLayout {
+                                            padding: 4px;
+                                            spacing: 3px;
+                                            alignment: start;
+
+                                            for v in root.mc-versions: Rectangle {
+                                                height: 30px;
+                                                border-radius: 6px;
+                                                background: v.id == root.new-inst-mc-version ? Theme.card-selected : (v-touch.has-hover ? Theme.card-hover : transparent);
+                                                border-width: v.id == root.new-inst-mc-version ? 1px : 0px;
+                                                border-color: Theme.accent;
+
+                                                v-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => {
+                                                        root.new-inst-mc-version = v.id;
+                                                        root.new-inst-error = "";
+                                                        if (v.is-legacy) {
+                                                            root.new-inst-loader = "Vanilla";
+                                                        }
+                                                    }
+                                                }
+
+                                                HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 10px;
+                                                    spacing: 8px;
+                                                    alignment: space-between;
+
+                                                    Text {
+                                                        text: v.id;
+                                                        color: v.id == root.new-inst-mc-version ? Theme.text-primary : Theme.text-secondary;
+                                                        font-size: 13px;
+                                                        font-weight: v.id == root.new-inst-mc-version ? 700 : 500;
+                                                        vertical-alignment: center;
+                                                        horizontal-stretch: 1;
+                                                        min-width: 0px;
+                                                        overflow: elide;
+                                                    }
+
+                                                    HorizontalLayout {
+                                                        spacing: 8px;
+                                                        alignment: center;
+                                                        Text {
+                                                            text: v.release-date;
+                                                            color: Theme.text-dim;
+                                                            font-size: 11px;
+                                                            vertical-alignment: center;
+                                                        }
+                                                        VerticalLayout {
+                                                            alignment: center;
+                                                            Rectangle {
+                                                                height: 18px;
+                                                                border-radius: 9px;
+                                                                background: Theme.tile-bg;
+                                                                border-width: 1px;
+                                                                border-color: root.version-kind-color(v.kind-label);
+                                                                HorizontalLayout {
+                                                                    padding-left: 7px;
+                                                                    padding-right: 7px;
+                                                                    Text {
+                                                                        text: v.kind-label;
+                                                                        color: root.version-kind-color(v.kind-label);
+                                                                        font-size: 10px;
+                                                                        font-weight: 700;
+                                                                        vertical-alignment: center;
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
-                            HorizontalLayout {
-                                spacing: 12px;
-                                alignment: start;
-                                CheckBox {
-                                    text: "Releases";
-                                    checked <=> root.include-releases;
-                                    toggled => { root.refresh-mc-versions(); }
-                                }
-                                CheckBox {
-                                    text: "Snapshots";
-                                    checked <=> root.include-snapshots;
-                                    toggled => { root.refresh-mc-versions(); }
-                                }
-                                CheckBox {
-                                    text: "Beta";
-                                    checked <=> root.include-betas;
-                                    toggled => { root.refresh-mc-versions(); }
-                                }
-                                CheckBox {
-                                    text: "Alpha";
-                                    checked <=> root.include-alphas;
-                                    toggled => { root.refresh-mc-versions(); }
-                                }
+                            if root.new-inst-error != "": Text {
+                                text: root.new-inst-error;
+                                color: #ef4444;
+                                font-size: 12px;
+                                font-weight: 600;
+                                wrap: word-wrap;
                             }
 
                             HorizontalLayout {
                                 alignment: end;
                                 spacing: 8px;
-                                ActionButton { label: "Cancel"; width: 84px; clicked => { root.show-new-instance = false; } }
+                                ActionButton { label: "Cancel"; width: 84px; clicked => { root.show-new-instance = false; root.new-inst-error = ""; } }
                                 ActionButton {
-                                    label: "Create";
+                                    label: "Create Instance";
                                     bg: #10b981;
                                     bg-hover: #34d399;
                                     fg: #052e16;
                                     border: #10b981;
-                                    width: 112px;
+                                    width: 136px;
                                     clicked => {
                                         root.create-instance(
                                             root.new-inst-name,
@@ -1298,7 +1426,7 @@ export component MainWindow inherits Window {
                     }
 
                     // Instances list (adapts to Cozy vs Compact card density!)
-                    if !root.show-mods-panel: ScrollView {
+                    if !root.show-mods-panel && !root.show-new-instance && !root.show-edit-instance: ScrollView {
                         vertical-stretch: 1;
                         min-height: 0px;
                         VerticalLayout {
