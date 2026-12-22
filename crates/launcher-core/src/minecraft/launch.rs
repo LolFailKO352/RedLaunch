@@ -349,6 +349,12 @@ pub async fn prepare_and_launch(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
     let mut child = cmd
         .spawn()
         .map_err(|e| LauncherError::Java(format!("Failed to launch Java process: {e}")))?;

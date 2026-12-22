@@ -299,11 +299,18 @@ async fn run_processors(
             profile.processors.len(),
             main_class
         ));
-        let output = Command::new(java_bin)
+        let mut proc_cmd = Command::new(java_bin);
+        proc_cmd
             .arg("-cp")
             .arg(&cp_str)
             .arg(&main_class)
-            .args(&resolved_args)
+            .args(&resolved_args);
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            proc_cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let output = proc_cmd
             .output()
             .await
             .map_err(|e| LauncherError::Loader(format!("Processor spawn failed: {e}")))?;
