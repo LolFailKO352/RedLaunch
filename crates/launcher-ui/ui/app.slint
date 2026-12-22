@@ -627,6 +627,7 @@ export component MainWindow inherits Window {
     callback kill-game();
     callback open-instance-folder();
     callback duplicate-selected();
+    callback export-selected();
     callback delete-selected();
     callback load-content-for-selected(string);
     callback open-content-subfolder(string);
@@ -1663,6 +1664,14 @@ export component MainWindow inherits Window {
                                 has-icon: true;
                                 enabled: root.selected-instance-index >= 0;
                                 clicked => { root.duplicate-selected(); }
+                            }
+
+                            ActionButton {
+                                label: root.is-compact ? "Export" : "Export Backup (.zip)";
+                                btn-icon: @image-url("icons/download.svg");
+                                has-icon: true;
+                                enabled: root.selected-instance-index >= 0;
+                                clicked => { root.export-selected(); }
                             }
 
                             ActionButton {

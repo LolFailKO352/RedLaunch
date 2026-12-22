@@ -402,6 +402,35 @@ fn main() -> anyhow::Result<()> {
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
+        let rt = Arc::clone(&rt);
+        ui.on_export_selected(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Some(inst) = selected_instance(&ui, &state) else { return };
+            let dest_dir = state.paths.root().join("exports");
+            let dest_zip = dest_dir.join(format!("{}.zip", inst.id));
+            ui.set_status_text(format!("Exporting '{}'...", inst.name).into());
+            let ui_c = ui.as_weak();
+            let paths = state.paths.clone();
+            rt.spawn_blocking(move || {
+                let res = InstanceManager::new(paths).export_zip(&inst.id, &dest_zip);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_c.upgrade() {
+                        match res {
+                            Ok(path) => {
+                                let _ = open::that(&dest_dir);
+                                ui.set_status_text(format!("Exported to {}", path.display()).into());
+                            }
+                            Err(e) => ui.set_status_text(format!("Export failed: {e}").into()),
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
         ui.on_delete_selected(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 if let Some(inst) = selected_instance(&ui, &state) {
