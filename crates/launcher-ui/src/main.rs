@@ -3,8 +3,7 @@
 slint::include_modules!();
 
 use launcher_core::accounts::{
-    complete_microsoft_device_code, refresh_microsoft_account, start_microsoft_device_code,
-    Account, AccountKind, AccountStore,
+    refresh_microsoft_account, sign_in_microsoft_browser, Account, AccountKind, AccountStore,
 };
 use launcher_core::config::LauncherConfig;
 use launcher_core::instances::{ContentFolder, InstanceConfig, InstanceManager, ModLoaderKind};
@@ -950,63 +949,44 @@ fn main() -> anyhow::Result<()> {
             let state = Arc::clone(&state);
 
             rt.spawn(async move {
-                match start_microsoft_device_code(&state.client, &client_id).await {
-                    Ok(prompt) => {
-                        let code = prompt.user_code.clone();
-                        let sep = if prompt.verification_uri.contains('?') { '&' } else { '?' };
-                        let url = format!("{}{}otc={}", prompt.verification_uri, sep, code);
-                        let copied = arboard::Clipboard::new()
-                            .and_then(|mut cb| cb.set_text(code.clone()))
-                            .is_ok();
-                        let _ = open::that(&url);
-                        let ui_c = ui_weak_task.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = ui_c.upgrade() {
-                                ui.set_ms_device_code(code.into());
-                                ui.set_ms_verification_url(url.into());
-                                ui.set_ms_auth_status(
-                                    if copied {
-                                        "Code copied to clipboard & browser opened! Press Ctrl+V if not auto-filled."
-                                    } else {
-                                        "Browser opened! Copy or enter the code above to sign in..."
-                                    }
-                                    .into(),
-                                );
-                            }
-                        });
-
-                        match complete_microsoft_device_code(&state.client, &client_id, &prompt).await {
-                            Ok(account) => {
-                                let name = account.username.clone();
-                                {
-                                    let mut store = state.accounts.lock().unwrap();
-                                    store.add_or_update(account);
-                                    let _ = store.save(&state.paths);
-                                }
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(ui) = ui_weak_task.upgrade() {
-                                        ui.set_ms_device_code("".into());
-                                        ui.set_ms_verification_url("".into());
-                                        ui.set_ms_auth_status(format!("Signed in as {name}!").into());
-                                        sync_accounts_to_ui(&ui, &state);
-                                    }
-                                });
-                            }
-                            Err(e) => {
-                                let msg = format!("Microsoft sign-in failed: {e}");
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(ui) = ui_weak_task.upgrade() {
-                                        ui.set_ms_device_code("".into());
-                                        ui.set_ms_auth_status(msg.into());
-                                    }
-                                });
-                            }
+                let ui_open = ui_weak_task.clone();
+                let res = sign_in_microsoft_browser(&state.client, &client_id, move |auth_url| {
+                    let _ = open::that(&auth_url);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui_open.upgrade() {
+                            ui.set_ms_device_code("".into());
+                            ui.set_ms_verification_url(auth_url.into());
+                            ui.set_ms_auth_status(
+                                "Browser opened! Complete Microsoft sign-in in your browser — no code needed.".into(),
+                            );
                         }
-                    }
-                    Err(e) => {
-                        let msg = format!("{e}");
+                    });
+                })
+                .await;
+
+                match res {
+                    Ok(account) => {
+                        let name = account.username.clone();
+                        {
+                            let mut store = state.accounts.lock().unwrap();
+                            store.add_or_update(account);
+                            let _ = store.save(&state.paths);
+                        }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(ui) = ui_weak_task.upgrade() {
+                                ui.set_ms_device_code("".into());
+                                ui.set_ms_verification_url("".into());
+                                ui.set_ms_auth_status(format!("Signed in as {name}!").into());
+                                sync_accounts_to_ui(&ui, &state);
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        let msg = format!("Microsoft sign-in failed: {e}");
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak_task.upgrade() {
+                                ui.set_ms_device_code("".into());
+                                ui.set_ms_verification_url("".into());
                                 ui.set_ms_auth_status(msg.into());
                             }
                         });

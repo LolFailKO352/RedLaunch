@@ -1943,7 +1943,7 @@ export component MainWindow inherits Window {
                                         height: 40px;
                                         clicked => { root.start-ms-login(); }
                                     }
-                                    if root.ms-device-code != "": Rectangle {
+                                    if root.ms-verification-url != "": Rectangle {
                                         border-radius: Theme.btn-radius;
                                         background: Theme.tile-bg;
                                         border-width: 1px;
@@ -1951,34 +1951,24 @@ export component MainWindow inherits Window {
                                         VerticalLayout {
                                             padding: 12px;
                                             spacing: 8px;
-                                            Text { text: "Device Code (auto-copied to clipboard):"; color: Theme.text-muted; font-size: 11px; font-weight: 600; }
-                                            LineEdit {
-                                                text: root.ms-device-code;
-                                                read-only: true;
-                                                font-size: 16px;
-                                            }
-                                            Text { text: root.ms-verification-url; color: Theme.accent; font-size: 11px; overflow: elide; }
+                                            Text { text: "Waiting for Microsoft sign-in in your browser..."; color: Theme.text-primary; font-size: 12px; font-weight: 700; wrap: word-wrap; }
                                             HorizontalLayout {
                                                 spacing: 8px;
                                                 ActionButton {
-                                                    label: "Copy Code";
-                                                    btn-icon: @image-url("icons/copy.svg");
-                                                    has-icon: true;
-                                                    bg: #10b981;
-                                                    bg-hover: #34d399;
-                                                    fg: #052e16;
-                                                    border: #10b981;
-                                                    horizontal-stretch: 1;
-                                                    height: 30px;
-                                                    clicked => { root.copy-text(root.ms-device-code); }
-                                                }
-                                                ActionButton {
-                                                    label: "Open Browser";
+                                                    label: "Open Browser Again";
                                                     btn-icon: @image-url("icons/external.svg");
                                                     has-icon: true;
                                                     horizontal-stretch: 1;
                                                     height: 30px;
                                                     clicked => { root.open-url(root.ms-verification-url); }
+                                                }
+                                                ActionButton {
+                                                    label: "Copy Link";
+                                                    btn-icon: @image-url("icons/copy.svg");
+                                                    has-icon: true;
+                                                    width: 102px;
+                                                    height: 30px;
+                                                    clicked => { root.copy-text(root.ms-verification-url); }
                                                 }
                                             }
                                         }
@@ -2067,7 +2057,7 @@ export component MainWindow inherits Window {
                                     border: Theme.accent;
                                     clicked => { root.start-ms-login(); }
                                 }
-                                if root.ms-device-code != "": Rectangle {
+                                if root.ms-verification-url != "": Rectangle {
                                     border-radius: Theme.btn-radius;
                                     background: Theme.tile-bg;
                                     border-width: 1px;
@@ -2075,26 +2065,9 @@ export component MainWindow inherits Window {
                                     VerticalLayout {
                                         padding: 10px;
                                         spacing: 8px;
-                                        Text { text: "Device Code (auto-copied to clipboard):"; color: Theme.text-muted; font-size: 11px; }
-                                        LineEdit {
-                                            text: root.ms-device-code;
-                                            read-only: true;
-                                            font-size: 16px;
-                                        }
+                                        Text { text: "Waiting for Microsoft sign-in in your browser..."; color: Theme.text-primary; font-size: 12px; font-weight: 700; wrap: word-wrap; }
                                         HorizontalLayout {
                                             spacing: 8px;
-                                            ActionButton {
-                                                label: "Copy Code";
-                                                btn-icon: @image-url("icons/copy.svg");
-                                                has-icon: true;
-                                                bg: #10b981;
-                                                bg-hover: #34d399;
-                                                fg: #052e16;
-                                                border: #10b981;
-                                                horizontal-stretch: 1;
-                                                height: 30px;
-                                                clicked => { root.copy-text(root.ms-device-code); }
-                                            }
                                             ActionButton {
                                                 label: "Open Browser";
                                                 btn-icon: @image-url("icons/external.svg");
@@ -2102,6 +2075,14 @@ export component MainWindow inherits Window {
                                                 horizontal-stretch: 1;
                                                 height: 30px;
                                                 clicked => { root.open-url(root.ms-verification-url); }
+                                            }
+                                            ActionButton {
+                                                label: "Copy Link";
+                                                btn-icon: @image-url("icons/copy.svg");
+                                                has-icon: true;
+                                                width: 102px;
+                                                height: 30px;
+                                                clicked => { root.copy-text(root.ms-verification-url); }
                                             }
                                         }
                                     }

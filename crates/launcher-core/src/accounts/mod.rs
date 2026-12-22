@@ -3,6 +3,8 @@ use chrono::{DateTime, Duration, Utc};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -216,6 +218,152 @@ pub async fn complete_microsoft_device_code(
     exchange_ms_token_for_minecraft(client, &ms_access, ms_refresh).await
 }
 
+/// One-click Microsoft OAuth 2.0 Authorization Code flow using a local loopback HTTP listener
+/// (`http://localhost:<ephemeral_port>`) and `login.live.com`.
+/// Requires `http://localhost` registered under "Mobile and desktop applications" in Azure Portal.
+pub async fn sign_in_microsoft_browser<F>(
+    client: &Client,
+    client_id: &str,
+    on_auth_url: F,
+) -> Result<Account>
+where
+    F: FnOnce(String),
+{
+    let cid = client_id.trim();
+    if cid.is_empty() {
+        return Err(LauncherError::Auth(
+            "Microsoft Azure Client ID is not configured.".into(),
+        ));
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let redirect_uri = format!("http://localhost:{port}");
+    let expected_state = Uuid::new_v4().simple().to_string();
+
+    let auth_url = format!(
+        "https://login.live.com/oauth20_authorize.srf?client_id={}&response_type=code&redirect_uri={}&scope={}&state={}&prompt=select_account",
+        urlencoding::encode(cid),
+        urlencoding::encode(&redirect_uri),
+        urlencoding::encode("XboxLive.signin offline_access"),
+        urlencoding::encode(&expected_state),
+    );
+
+    on_auth_url(auth_url);
+
+    let auth_code = tokio::time::timeout(std::time::Duration::from_secs(300), async {
+        loop {
+            let (mut stream, _) = listener.accept().await?;
+            let mut buf = [0u8; 8192];
+            let n = stream.read(&mut buf).await?;
+            if n == 0 {
+                continue;
+            }
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or_default();
+            let target = first_line.split_whitespace().nth(1).unwrap_or("/");
+
+            if target.starts_with("/favicon.ico") {
+                let _ = stream
+                    .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+                let _ = stream.shutdown().await;
+                continue;
+            }
+
+            let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let mut code: Option<String> = None;
+            let mut state: Option<String> = None;
+            let mut err: Option<String> = None;
+            let mut err_desc: Option<String> = None;
+
+            for pair in query.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    let dec = urlencoding::decode(v).unwrap_or_else(|_| v.into()).into_owned();
+                    match k {
+                        "code" => code = Some(dec),
+                        "state" => state = Some(dec),
+                        "error" => err = Some(dec),
+                        "error_description" => err_desc = Some(dec),
+                        _ => {}
+                    }
+                }
+            }
+
+            if let Some(e) = err {
+                let desc = err_desc.unwrap_or_default();
+                let html = format!(
+                    "<!doctype html><html><head><meta charset='utf-8'><title>RedLaunch Sign-In</title>\
+                     <style>body{{background:#0b0d12;color:#f8fafc;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}}\
+                     .box{{background:#131722;border:1px solid #ef4444;border-radius:14px;padding:28px 34px;max-width:440px;text-align:center}}\
+                     h2{{color:#ef4444;margin-top:0}}p{{color:#94a3b8}}</style></head>\
+                     <body><div class='box'><h2>Sign-in cancelled or failed</h2><p>{e}: {desc}</p><p>You can close this tab and return to RedLaunch.</p></div></body></html>"
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(),
+                    html
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+                return Err(LauncherError::Auth(format!(
+                    "Microsoft sign-in error ({e}): {desc}"
+                )));
+            }
+
+            if let Some(c) = code {
+                if state.as_deref() != Some(expected_state.as_str()) {
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 14\r\nConnection: close\r\n\r\nInvalid state.")
+                        .await;
+                    let _ = stream.shutdown().await;
+                    return Err(LauncherError::Auth("OAuth state mismatch".into()));
+                }
+
+                let html = "<!doctype html><html><head><meta charset='utf-8'><title>RedLaunch Sign-In</title>\
+                    <style>body{background:#0b0d12;color:#f8fafc;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}\
+                    .box{background:#131722;border:1px solid #10b981;border-radius:14px;padding:28px 34px;max-width:440px;text-align:center}\
+                    h2{color:#10b981;margin-top:0}p{color:#cbd5e1}</style></head>\
+                    <body><div class='box'><h2>Signed in to RedLaunch!</h2><p>Completing Minecraft authentication... You can close this browser tab now.</p></div></body></html>";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(),
+                    html
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+                return Ok(c);
+            }
+        }
+    })
+    .await
+    .map_err(|_| LauncherError::Auth("Microsoft sign-in timed out (5 minutes)".into()))??;
+
+    let resp: MsTokenResponse = client
+        .post("https://login.live.com/oauth20_token.srf")
+        .form(&[
+            ("client_id", cid),
+            ("code", auth_code.as_str()),
+            ("grant_type", "authorization_code"),
+            ("redirect_uri", redirect_uri.as_str()),
+            ("scope", "XboxLive.signin offline_access"),
+        ])
+        .send()
+        .await?
+        .json()
+        .await?;
+
+    let ms_access = resp.access_token.ok_or_else(|| {
+        LauncherError::Auth(format!(
+            "Failed to exchange Microsoft code: {} {}",
+            resp.error.unwrap_or_default(),
+            resp.error_description.unwrap_or_default()
+        ))
+    })?;
+
+    exchange_ms_token_for_minecraft(client, &ms_access, resp.refresh_token).await
+}
+
 /// Refreshes an existing Microsoft account using its stored OAuth refresh token.
 pub async fn refresh_microsoft_account(
     client: &Client,
@@ -228,12 +376,12 @@ pub async fn refresh_microsoft_account(
         .ok_or_else(|| LauncherError::Auth("No refresh token stored for account".into()))?;
 
     let resp: MsTokenResponse = client
-        .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
+        .post("https://login.live.com/oauth20_token.srf")
         .form(&[
             ("grant_type", "refresh_token"),
             ("client_id", client_id.trim()),
             ("refresh_token", refresh_token),
-            ("scope", "XboxLive.SignIn XboxLive.offline_access"),
+            ("scope", "XboxLive.signin offline_access"),
         ])
         .send()
         .await?
