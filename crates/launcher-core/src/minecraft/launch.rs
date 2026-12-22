@@ -1,7 +1,10 @@
 use crate::accounts::Account;
 use crate::config::LauncherConfig;
 use crate::instances::{InstanceConfig, ModLoaderKind};
-use crate::java::{detect_java_installations, pick_best_java};
+use crate::java::{
+    detect_java_installations, ensure_mojang_java_runtime, managed_java_bin,
+    pick_best_java_for_major, recommended_java_major,
+};
 use crate::loaders;
 use crate::minecraft::download::{download_batch, download_file, extract_natives, DownloadTask, ProgressEvent};
 use crate::minecraft::manifest::VersionManifest;
@@ -51,11 +54,7 @@ pub async fn prepare_and_launch(
         instance.loader.display_name()
     ));
 
-    // 1. Resolve Java executable
-    let java_bin = resolve_java_bin(instance, global_cfg)?;
-    let _ = log_tx.send(format!("[Launcher] Using Java: {}", java_bin.display()));
-
-    // 2. Fetch Mojang version manifest & version metadata
+    // 1. Fetch Mojang version manifest & version metadata FIRST so we know exact required Java version
     emit_progress("Metadata", 0, 1, "Fetching Mojang version manifest...");
     let manifest = VersionManifest::fetch(client, paths).await?;
     let entry = manifest
@@ -77,6 +76,19 @@ pub async fn prepare_and_launch(
     .await?;
 
     let mut meta: VersionMeta = serde_json::from_str(&fs::read_to_string(&ver_json_path)?)?;
+
+    // 2. Resolve Java executable (matches version.json javaVersion; auto-downloads Mojang runtime if missing!)
+    let java_bin = resolve_or_install_java(
+        client,
+        paths,
+        instance,
+        global_cfg,
+        &meta,
+        progress_tx.as_ref(),
+        &log_tx,
+    )
+    .await?;
+    let _ = log_tx.send(format!("[RedLaunch] Using Java: {}", java_bin.display()));
 
     // 3. Download client JAR first (Forge/NeoForge processors need the Vanilla client JAR)
     let client_jar = ver_dir.join(format!("{}.jar", instance.mc_version));
@@ -120,6 +132,9 @@ pub async fn prepare_and_launch(
         let _ = fs::remove_dir_all(&natives_dir);
     }
     fs::create_dir_all(&natives_dir)?;
+    for sub in ["java", "jna", "lwjgl", "netty"] {
+        fs::create_dir_all(natives_dir.join(sub))?;
+    }
 
     let mut lib_tasks = Vec::new();
     let mut classpath_entries: Vec<PathBuf> = Vec::new();
@@ -360,7 +375,15 @@ pub async fn prepare_and_launch(
     Ok(RunningGame { child })
 }
 
-fn resolve_java_bin(instance: &InstanceConfig, global: &LauncherConfig) -> Result<PathBuf> {
+async fn resolve_or_install_java(
+    client: &Client,
+    paths: &LauncherPaths,
+    instance: &InstanceConfig,
+    global: &LauncherConfig,
+    meta: &VersionMeta,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+    log_tx: &UnboundedSender<String>,
+) -> Result<PathBuf> {
     if let Some(p) = instance.java_path.as_deref().filter(|s| !s.trim().is_empty()) {
         let pb = PathBuf::from(p);
         if pb.exists() {
@@ -373,13 +396,50 @@ fn resolve_java_bin(instance: &InstanceConfig, global: &LauncherConfig) -> Resul
             return Ok(pb);
         }
     }
+
+    let required_major = meta
+        .java_version
+        .as_ref()
+        .map(|jv| jv.major_version)
+        .unwrap_or_else(|| recommended_java_major(&instance.mc_version));
+    let component = meta
+        .java_version
+        .as_ref()
+        .map(|jv| jv.component.as_str())
+        .unwrap_or(match required_major {
+            0..=8 => "jre-legacy",
+            9..=16 => "java-runtime-alpha",
+            17..=20 => "java-runtime-gamma",
+            21..=24 => "java-runtime-delta",
+            _ => "java-runtime-epsilon",
+        });
+
+    // 1. Reuse previously downloaded Mojang managed runtime if present
+    let managed = managed_java_bin(paths, component);
+    if managed.exists() {
+        return Ok(managed);
+    }
+
+    // 2. Check locally installed system Javas matching required major version
     let found = detect_java_installations();
-    if let Some(best) = pick_best_java(&found, &instance.mc_version) {
+    if let Some(best) = pick_best_java_for_major(&found, required_major) {
         return Ok(best.path.clone());
     }
-    Err(LauncherError::Java(
-        "No Java installation found. Install Java 21 (e.g. Eclipse Temurin) or configure Java path in Settings.".into(),
-    ))
+
+    // 3. Auto-download official Mojang Java runtime (zero manual Java setup!)
+    let _ = log_tx.send(format!(
+        "[RedLaunch] Minecraft {} requires Java {} ({}). Auto-downloading official Mojang runtime...",
+        instance.mc_version, required_major, component
+    ));
+    ensure_mojang_java_runtime(
+        client,
+        paths,
+        component,
+        global.max_concurrent_downloads,
+        progress_tx,
+        log_tx,
+    )
+    .await
 }
 
 fn collect_args(items: &[serde_json::Value], vars: &HashMap<&str, String>) -> Vec<String> {

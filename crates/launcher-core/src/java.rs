@@ -1,8 +1,15 @@
-use crate::{LauncherError, Result};
+use crate::minecraft::download::{download_batch, DownloadTask, ProgressEvent};
+use crate::{LauncherError, LauncherPaths, Result};
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tokio::sync::mpsc::UnboundedSender;
+
+pub const MOJANG_JAVA_MANIFEST_URL: &str =
+    "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JavaInstallation {
@@ -203,22 +210,209 @@ pub fn probe_java(path: &Path) -> Result<JavaInstallation> {
     })
 }
 
+pub fn pick_best_java_for_major<'a>(
+    installations: &'a [JavaInstallation],
+    required_major: u32,
+) -> Option<&'a JavaInstallation> {
+    if required_major <= 8 {
+        return installations
+            .iter()
+            .find(|j| j.major_version == 8 && j.is_64bit)
+            .or_else(|| installations.iter().find(|j| j.major_version == 8));
+    }
+    installations
+        .iter()
+        .find(|j| j.major_version == required_major && j.is_64bit)
+        .or_else(|| {
+            installations
+                .iter()
+                .filter(|j| j.major_version >= required_major && j.is_64bit)
+                .min_by_key(|j| j.major_version)
+        })
+        .or_else(|| {
+            installations
+                .iter()
+                .filter(|j| j.major_version >= required_major)
+                .min_by_key(|j| j.major_version)
+        })
+}
+
 pub fn pick_best_java<'a>(
     installations: &'a [JavaInstallation],
     mc_version: &str,
 ) -> Option<&'a JavaInstallation> {
     let required = recommended_java_major(mc_version);
-    // Prefer exact major match, then smallest >= required, then highest available
-    installations
-        .iter()
-        .find(|j| j.major_version == required && j.is_64bit)
-        .or_else(|| {
-            installations
-                .iter()
-                .filter(|j| j.major_version >= required)
-                .min_by_key(|j| j.major_version)
-        })
-        .or_else(|| installations.first())
+    pick_best_java_for_major(installations, required)
+}
+
+fn mojang_platform_key() -> &'static str {
+    if cfg!(target_os = "windows") {
+        if cfg!(target_arch = "aarch64") {
+            "windows-arm64"
+        } else if cfg!(target_arch = "x86") {
+            "windows-x86"
+        } else {
+            "windows-x64"
+        }
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "mac-os-arm64"
+        } else {
+            "mac-os"
+        }
+    } else if cfg!(target_arch = "x86") {
+        "linux-i386"
+    } else {
+        "linux"
+    }
+}
+
+pub fn managed_java_bin(paths: &LauncherPaths, component: &str) -> PathBuf {
+    let exe_name = if cfg!(windows) { "java.exe" } else { "java" };
+    let base = paths.runtimes.join(component);
+    let direct = base.join("bin").join(exe_name);
+    if direct.exists() {
+        return direct;
+    }
+    let mac = base
+        .join("jre.bundle")
+        .join("Contents")
+        .join("Home")
+        .join("bin")
+        .join(exe_name);
+    if mac.exists() {
+        return mac;
+    }
+    direct
+}
+
+#[derive(Debug, Deserialize)]
+struct MojangRuntimeManifest {
+    files: HashMap<String, MojangRuntimeFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MojangRuntimeFile {
+    #[serde(rename = "type")]
+    entry_type: String,
+    #[serde(default)]
+    executable: bool,
+    downloads: Option<MojangRuntimeDownloads>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MojangRuntimeDownloads {
+    raw: Option<MojangRuntimeRaw>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MojangRuntimeRaw {
+    url: String,
+    sha1: String,
+}
+
+/// Automatically downloads Mojang's official managed Java runtime (e.g. `java-runtime-epsilon` = Java 25,
+/// `java-runtime-delta` = Java 21, `java-runtime-gamma` = Java 17, `jre-legacy` = Java 8) for Win/Linux/macOS.
+pub async fn ensure_mojang_java_runtime(
+    client: &Client,
+    paths: &LauncherPaths,
+    component: &str,
+    concurrency: usize,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+    log_tx: &UnboundedSender<String>,
+) -> Result<PathBuf> {
+    let existing = managed_java_bin(paths, component);
+    if existing.exists() {
+        return Ok(existing);
+    }
+
+    let _ = log_tx.send(format!(
+        "[Java] Downloading official Mojang runtime '{component}' (one-time setup)..."
+    ));
+    let all_json: serde_json::Value = client
+        .get(MOJANG_JAVA_MANIFEST_URL)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let plat = mojang_platform_key();
+    let manifest_url = all_json
+        .get(plat)
+        .and_then(|p| p.get(component))
+        .and_then(|arr| arr.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|item| item.get("manifest"))
+        .and_then(|m| m.get("url"))
+        .and_then(|u| u.as_str())
+        .ok_or_else(|| {
+            LauncherError::Java(format!(
+                "Mojang runtime '{component}' not available for platform '{plat}'"
+            ))
+        })?;
+
+    let rt_manifest: MojangRuntimeManifest = client
+        .get(manifest_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let root = paths.runtimes.join(component);
+    fs::create_dir_all(&root)?;
+
+    let mut tasks = Vec::new();
+    let mut executables = Vec::new();
+    for (rel_path, entry) in rt_manifest.files {
+        let dest = root.join(&rel_path);
+        match entry.entry_type.as_str() {
+            "directory" => {
+                let _ = fs::create_dir_all(&dest);
+            }
+            "file" => {
+                if let Some(raw) = entry.downloads.and_then(|d| d.raw) {
+                    if entry.executable {
+                        executables.push(dest.clone());
+                    }
+                    tasks.push(DownloadTask {
+                        url: raw.url,
+                        dest,
+                        sha1: Some(raw.sha1),
+                        label: rel_path,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    download_batch(client, tasks, concurrency, "Java Runtime", progress_tx).await?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for exe in executables {
+            if let Ok(meta) = fs::metadata(&exe) {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o755);
+                let _ = fs::set_permissions(&exe, perms);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = executables;
+
+    let bin = managed_java_bin(paths, component);
+    if !bin.exists() {
+        return Err(LauncherError::Java(format!(
+            "Downloaded runtime '{component}' but java executable not found at {}",
+            bin.display()
+        )));
+    }
+    let _ = log_tx.send(format!("[Java] Ready: {}", bin.display()));
+    Ok(bin)
 }
 
 fn extract_quoted_version(text: &str) -> Option<String> {

@@ -17,7 +17,9 @@ use launcher_core::providers::{
 use launcher_core::reviews::ReviewStore;
 use launcher_core::LauncherPaths;
 use reqwest::Client;
-use slint::{ModelRc, SharedString, VecModel};
+use sha1::{Digest, Sha1};
+use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
@@ -129,25 +131,39 @@ fn main() -> anyhow::Result<()> {
                 limit: 20,
             };
             if let Ok(items) = search_catalog(&state.client, &cfg, &q).await {
-                let ui_items: Vec<CatalogItemUi> = items
-                    .into_iter()
-                    .map(|it| CatalogItemUi {
-                        id: it.id.into(),
-                        provider: it.provider.display_name().into(),
-                        title: it.title.into(),
-                        author: it.author.into(),
-                        description: it.description.into(),
-                        downloads: format_downloads(it.downloads).into(),
-                        content_kind: "Modpacks".into(),
-                        is_modpack: true,
-                    })
+                let icon_urls: Vec<(usize, String)> = items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, it)| it.icon_url.clone().map(|u| (i, u)))
                     .collect();
+                let ui_c = ui_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = ui_weak.upgrade() {
+                    if let Some(ui) = ui_c.upgrade() {
+                        let ui_items: Vec<CatalogItemUi> = items
+                            .into_iter()
+                            .map(|it| CatalogItemUi {
+                                id: it.id.into(),
+                                provider: it.provider.display_name().into(),
+                                title: it.title.into(),
+                                author: it.author.into(),
+                                description: it.description.into(),
+                                downloads: format_downloads(it.downloads).into(),
+                                content_kind: "Modpacks".into(),
+                                is_modpack: true,
+                                has_icon: false,
+                                icon: Image::default(),
+                            })
+                            .collect();
                         ui.set_catalog_items(ModelRc::new(VecModel::from(ui_items)));
                         ui.set_status_text("Ready".into());
                     }
                 });
+                spawn_icon_loader(
+                    ui_weak.clone(),
+                    state.client.clone(),
+                    state.paths.icons_cache.clone(),
+                    icon_urls,
+                );
             }
         });
     }
@@ -532,16 +548,16 @@ fn main() -> anyhow::Result<()> {
                             }
                         });
 
-                        let exit_msg = tokio::select! {
+                        let (exit_msg, failed) = tokio::select! {
                             status = running.child.wait() => {
                                 match status {
-                                    Ok(s) => format!("[RedLaunch] Minecraft exited with {s}"),
-                                    Err(e) => format!("[RedLaunch] Wait error: {e}"),
+                                    Ok(s) => (format!("[RedLaunch] Minecraft exited with {s}"), !s.success()),
+                                    Err(e) => (format!("[RedLaunch] Wait error: {e}"), true),
                                 }
                             }
                             _ = kill_rx => {
                                 let _ = running.child.kill().await;
-                                "[RedLaunch] Minecraft process killed by user.".to_string()
+                                ("[RedLaunch] Minecraft process killed by user.".to_string(), false)
                             }
                         };
                         let _ = log_tx.send(exit_msg.clone());
@@ -551,6 +567,9 @@ fn main() -> anyhow::Result<()> {
                             if let Some(ui) = ui_c.upgrade() {
                                 ui.set_game_running(false);
                                 ui.set_status_text(exit_msg.into());
+                                if failed {
+                                    ui.set_active_tab(3);
+                                }
                             }
                         });
                     }
@@ -615,25 +634,39 @@ fn main() -> anyhow::Result<()> {
                 match search_catalog(&state.client, &cfg, &q).await {
                     Ok(items) => {
                         let count = items.len();
-                        let ui_items: Vec<CatalogItemUi> = items
-                            .into_iter()
-                            .map(|it| CatalogItemUi {
-                                id: it.id.into(),
-                                provider: it.provider.display_name().into(),
-                                title: it.title.into(),
-                                author: it.author.into(),
-                                description: it.description.into(),
-                                downloads: format_downloads(it.downloads).into(),
-                                content_kind: kind_label.clone().into(),
-                                is_modpack: it.kind == ContentKind::Modpack,
-                            })
+                        let icon_urls: Vec<(usize, String)> = items
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, it)| it.icon_url.clone().map(|u| (i, u)))
                             .collect();
+                        let ui_c = ui_weak_task.clone();
                         let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = ui_weak_task.upgrade() {
+                            if let Some(ui) = ui_c.upgrade() {
+                                let ui_items: Vec<CatalogItemUi> = items
+                                    .into_iter()
+                                    .map(|it| CatalogItemUi {
+                                        id: it.id.into(),
+                                        provider: it.provider.display_name().into(),
+                                        title: it.title.into(),
+                                        author: it.author.into(),
+                                        description: it.description.into(),
+                                        downloads: format_downloads(it.downloads).into(),
+                                        content_kind: kind_label.clone().into(),
+                                        is_modpack: it.kind == ContentKind::Modpack,
+                                        has_icon: false,
+                                        icon: Image::default(),
+                                    })
+                                    .collect();
                                 ui.set_catalog_items(ModelRc::new(VecModel::from(ui_items)));
                                 ui.set_status_text(format!("Found {count} results").into());
                             }
                         });
+                        spawn_icon_loader(
+                            ui_weak_task,
+                            state.client.clone(),
+                            state.paths.icons_cache.clone(),
+                            icon_urls,
+                        );
                     }
                     Err(e) => {
                         let msg = format!("Search failed: {e}");
@@ -1110,13 +1143,22 @@ fn sync_instances_to_ui(ui: &MainWindow, state: &AppState) {
         .collect();
     let ui_list: Vec<InstanceItem> = filtered
         .iter()
-        .map(|i| InstanceItem {
-            id: i.id.clone().into(),
-            name: i.name.clone().into(),
-            group: i.group.clone().into(),
-            mc_version: i.mc_version.clone().into(),
-            loader: i.loader.display_name().into(),
-            loader_version: i.loader_version.clone().unwrap_or_default().into(),
+        .map(|i| {
+            let icon_path = state.paths.instance_dir(&i.id).join("icon.png");
+            let (has_icon, icon) = match load_local_icon(&icon_path) {
+                Some(img) => (true, img),
+                None => (false, Image::default()),
+            };
+            InstanceItem {
+                id: i.id.clone().into(),
+                name: i.name.clone().into(),
+                group: i.group.clone().into(),
+                mc_version: i.mc_version.clone().into(),
+                loader: i.loader.display_name().into(),
+                loader_version: i.loader_version.clone().unwrap_or_default().into(),
+                has_icon,
+                icon,
+            }
         })
         .collect();
     *state.filtered_instances.lock().unwrap() = filtered;
@@ -1224,5 +1266,77 @@ fn format_downloads(n: u64) -> String {
         format!("{:.1}K", n as f64 / 1_000.0)
     } else {
         n.to_string()
+    }
+}
+
+fn load_local_icon(path: &Path) -> Option<Image> {
+    if !path.exists() {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    decode_slint_icon(&bytes)
+}
+
+fn decode_slint_icon(bytes: &[u8]) -> Option<Image> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let resized = img.thumbnail(64, 64).to_rgba8();
+    let (w, h) = resized.dimensions();
+    let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(resized.as_raw(), w, h);
+    Some(Image::from_rgba8(buf))
+}
+
+fn spawn_icon_loader(
+    ui_weak: slint::Weak<MainWindow>,
+    client: Client,
+    cache_dir: std::path::PathBuf,
+    icon_urls: Vec<(usize, String)>,
+) {
+    for (idx, url) in icon_urls {
+        let ui_c = ui_weak.clone();
+        let client = client.clone();
+        let cache_dir = cache_dir.clone();
+        tokio::spawn(async move {
+            let hash = hex::encode(Sha1::digest(url.as_bytes()));
+            let cache_path = cache_dir.join(format!("{hash}.img"));
+            let bytes = if let Ok(b) = std::fs::read(&cache_path) {
+                b
+            } else {
+                match client.get(&url).send().await {
+                    Ok(resp) if resp.status().is_success() => match resp.bytes().await {
+                        Ok(b) => {
+                            let v = b.to_vec();
+                            let _ = std::fs::write(&cache_path, &v);
+                            v
+                        }
+                        Err(_) => return,
+                    },
+                    _ => return,
+                }
+            };
+
+            let decoded = tokio::task::spawn_blocking(move || {
+                let img = image::load_from_memory(&bytes).ok()?;
+                let resized = img.thumbnail(64, 64).to_rgba8();
+                let (w, h) = resized.dimensions();
+                Some((resized.into_raw(), w, h))
+            })
+            .await
+            .ok()
+            .flatten();
+
+            if let Some((raw, w, h)) = decoded {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_c.upgrade() {
+                        let model = ui.get_catalog_items();
+                        if let Some(mut item) = model.row_data(idx) {
+                            let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&raw, w, h);
+                            item.icon = Image::from_rgba8(buf);
+                            item.has_icon = true;
+                            model.set_row_data(idx, item);
+                        }
+                    }
+                });
+            }
+        });
     }
 }

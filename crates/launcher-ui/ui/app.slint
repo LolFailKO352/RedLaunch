@@ -7,6 +7,8 @@ export struct InstanceItem {
     mc-version: string,
     loader: string,
     loader-version: string,
+    has-icon: bool,
+    icon: image,
 }
 
 export struct AccountItem {
@@ -31,6 +33,8 @@ export struct CatalogItemUi {
     downloads: string,
     content-kind: string,
     is-modpack: bool,
+    has-icon: bool,
+    icon: image,
 }
 
 export struct ReviewItemUi {
@@ -53,7 +57,7 @@ export struct BlockedModUi {
 }
 
 component SideNavItem inherits Rectangle {
-    in property <string> badge;
+    in property <image> nav-icon;
     in property <string> label;
     in property <bool> active;
     callback clicked();
@@ -72,7 +76,7 @@ component SideNavItem inherits Rectangle {
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 12px;
-        spacing: 10px;
+        spacing: 11px;
         alignment: start;
 
         Rectangle {
@@ -83,20 +87,12 @@ component SideNavItem inherits Rectangle {
             background: active ? #ef4444 : transparent;
         }
 
-        Rectangle {
-            width: 24px;
-            height: 24px;
-            y: 9px;
-            border-radius: 6px;
-            background: active ? #ef4444 : #1e2433;
-            Text {
-                text: root.badge;
-                color: active ? #ffffff : #94a3b8;
-                font-size: 10px;
-                font-weight: 800;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        Image {
+            source: root.nav-icon;
+            width: 18px;
+            height: 18px;
+            y: 12px;
+            colorize: active ? #ef4444 : #94a3b8;
         }
 
         Text {
@@ -111,6 +107,8 @@ component SideNavItem inherits Rectangle {
 
 component ActionButton inherits Rectangle {
     in property <string> label;
+    in property <image> btn-icon;
+    in property <bool> has-icon: false;
     in property <color> bg: #1a202e;
     in property <color> bg-hover: #252e42;
     in property <color> fg: #f8fafc;
@@ -131,13 +129,27 @@ component ActionButton inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    Text {
-        text: root.label;
-        color: root.fg;
-        font-size: 13px;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 7px;
+        padding-left: 10px;
+        padding-right: 10px;
+
+        if root.has-icon: Image {
+            source: root.btn-icon;
+            width: 15px;
+            height: 15px;
+            y: (root.height - 15px) / 2;
+            colorize: root.fg;
+        }
+
+        Text {
+            text: root.label;
+            color: root.fg;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -169,6 +181,7 @@ component StarButton inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "RedLaunch";
+    icon: @image-url("icons/logo.svg");
     preferred-width: 1260px;
     preferred-height: 800px;
     min-width: 980px;
@@ -326,21 +339,10 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             padding-left: 4px;
-                            Rectangle {
-                                width: 36px;
-                                height: 36px;
-                                border-radius: 10px;
-                                background: #dc2626;
-                                border-width: 1px;
-                                border-color: #f87171;
-                                Text {
-                                    text: "RL";
-                                    color: #ffffff;
-                                    font-size: 14px;
-                                    font-weight: 900;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
+                            Image {
+                                source: @image-url("icons/logo.svg");
+                                width: 38px;
+                                height: 38px;
                             }
                             VerticalLayout {
                                 alignment: center;
@@ -353,11 +355,11 @@ export component MainWindow inherits Window {
 
                         VerticalLayout {
                             spacing: 4px;
-                            SideNavItem { badge: "IN"; label: "Instances"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
-                            SideNavItem { badge: "DS"; label: "Discover & Reviews"; active: root.active-tab == 1; clicked => { root.active-tab = 1; } }
-                            SideNavItem { badge: "AC"; label: "Accounts"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
-                            SideNavItem { badge: "LG"; label: "Console"; active: root.active-tab == 3; clicked => { root.active-tab = 3; } }
-                            SideNavItem { badge: "ST"; label: "Settings"; active: root.active-tab == 4; clicked => { root.active-tab = 4; } }
+                            SideNavItem { nav-icon: @image-url("icons/instances.svg"); label: "Instances"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
+                            SideNavItem { nav-icon: @image-url("icons/discover.svg"); label: "Discover & Reviews"; active: root.active-tab == 1; clicked => { root.active-tab = 1; } }
+                            SideNavItem { nav-icon: @image-url("icons/accounts.svg"); label: "Accounts"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
+                            SideNavItem { nav-icon: @image-url("icons/console.svg"); label: "Console"; active: root.active-tab == 3; clicked => { root.active-tab = 3; } }
+                            SideNavItem { nav-icon: @image-url("icons/settings.svg"); label: "Settings"; active: root.active-tab == 4; clicked => { root.active-tab = 4; } }
                         }
                     }
 
@@ -415,11 +417,13 @@ export component MainWindow inherits Window {
                                 edited(val) => { root.filter-instances(val); }
                             }
                             ActionButton {
-                                label: root.show-new-instance ? "Close" : "+ New Instance";
+                                label: root.show-new-instance ? "Close" : "New Instance";
+                                btn-icon: @image-url("icons/plus.svg");
+                                has-icon: !root.show-new-instance;
                                 bg: #dc2626;
                                 bg-hover: #ef4444;
                                 border: #f87171;
-                                width: 132px;
+                                width: 138px;
                                 clicked => {
                                     root.show-new-instance = !root.show-new-instance;
                                     if (root.show-new-instance) {
@@ -428,7 +432,13 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            ActionButton { label: "Refresh"; width: 78px; clicked => { root.refresh-instances(); } }
+                            ActionButton {
+                                label: "Refresh";
+                                btn-icon: @image-url("icons/refresh.svg");
+                                has-icon: true;
+                                width: 96px;
+                                clicked => { root.refresh-instances(); }
+                            }
                         }
                     }
 
@@ -833,14 +843,24 @@ export component MainWindow inherits Window {
                                             height: 44px;
                                             y: 14px;
                                             border-radius: 10px;
-                                            background: root.loader-color(inst.loader);
-                                            Text {
-                                                text: "MC";
-                                                color: #0b0d12;
-                                                font-size: 14px;
-                                                font-weight: 900;
-                                                horizontal-alignment: center;
-                                                vertical-alignment: center;
+                                            background: #1a2030;
+                                            border-width: 1px;
+                                            border-color: root.loader-color(inst.loader);
+                                            clip: true;
+
+                                            if inst.has-icon: Image {
+                                                source: inst.icon;
+                                                width: 44px;
+                                                height: 44px;
+                                                image-fit: cover;
+                                            }
+                                            if !inst.has-icon: Image {
+                                                source: @image-url("icons/cube.svg");
+                                                width: 24px;
+                                                height: 24px;
+                                                x: 10px;
+                                                y: 10px;
+                                                colorize: root.loader-color(inst.loader);
                                             }
                                         }
 
@@ -915,6 +935,8 @@ export component MainWindow inherits Window {
 
                         if !root.game-running: ActionButton {
                             label: "Play";
+                            btn-icon: @image-url("icons/play.svg");
+                            has-icon: true;
                             bg: #10b981;
                             bg-hover: #34d399;
                             fg: #052e16;
@@ -926,6 +948,8 @@ export component MainWindow inherits Window {
 
                         if root.game-running: ActionButton {
                             label: "Kill Game";
+                            btn-icon: @image-url("icons/stop.svg");
+                            has-icon: true;
                             bg: #dc2626;
                             bg-hover: #ef4444;
                             height: 44px;
@@ -936,6 +960,8 @@ export component MainWindow inherits Window {
 
                         ActionButton {
                             label: "Edit Content (Mods / Packs)";
+                            btn-icon: @image-url("icons/cube.svg");
+                            has-icon: true;
                             enabled: root.selected-instance-index >= 0;
                             clicked => {
                                 root.show-new-instance = false;
@@ -947,6 +973,8 @@ export component MainWindow inherits Window {
 
                         ActionButton {
                             label: "Edit Instance Settings";
+                            btn-icon: @image-url("icons/sliders.svg");
+                            has-icon: true;
                             enabled: root.selected-instance-index >= 0;
                             clicked => {
                                 root.show-new-instance = false;
@@ -958,22 +986,33 @@ export component MainWindow inherits Window {
 
                         ActionButton {
                             label: "Open .minecraft Folder";
+                            btn-icon: @image-url("icons/folder.svg");
+                            has-icon: true;
                             enabled: root.selected-instance-index >= 0;
                             clicked => { root.open-instance-folder(); }
                         }
 
                         ActionButton {
                             label: "Duplicate Instance";
+                            btn-icon: @image-url("icons/copy.svg");
+                            has-icon: true;
                             enabled: root.selected-instance-index >= 0;
                             clicked => { root.duplicate-selected(); }
                         }
 
-                        ActionButton { label: "Open Console"; clicked => { root.active-tab = 3; } }
+                        ActionButton {
+                            label: "Open Console";
+                            btn-icon: @image-url("icons/console.svg");
+                            has-icon: true;
+                            clicked => { root.active-tab = 3; }
+                        }
 
                         Rectangle { height: 14px; }
 
                         ActionButton {
                             label: "Delete Instance";
+                            btn-icon: @image-url("icons/trash.svg");
+                            has-icon: true;
                             bg: #3b151a;
                             bg-hover: #991b1b;
                             fg: #fca5a5;
@@ -1022,10 +1061,12 @@ export component MainWindow inherits Window {
                         }
                         ActionButton {
                             label: "Search";
+                            btn-icon: @image-url("icons/search.svg");
+                            has-icon: true;
                             bg: #dc2626;
                             bg-hover: #ef4444;
                             border: #f87171;
-                            width: 96px;
+                            width: 106px;
                             clicked => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
                         }
                     }
@@ -1059,9 +1100,34 @@ export component MainWindow inherits Window {
                                 border-color: (root.show-project-detail && root.detail-id == item.id && root.detail-provider == item.provider) ? #ef4444 : #202838;
 
                                 HorizontalLayout {
-                                    padding: 14px;
+                                    padding: 12px;
                                     spacing: 12px;
                                     alignment: space-between;
+
+                                    Rectangle {
+                                        width: 54px;
+                                        height: 54px;
+                                        border-radius: 10px;
+                                        background: #1a2030;
+                                        border-width: 1px;
+                                        border-color: #263044;
+                                        clip: true;
+
+                                        if item.has-icon: Image {
+                                            source: item.icon;
+                                            width: 54px;
+                                            height: 54px;
+                                            image-fit: cover;
+                                        }
+                                        if !item.has-icon: Image {
+                                            source: @image-url("icons/cube.svg");
+                                            width: 26px;
+                                            height: 26px;
+                                            x: 14px;
+                                            y: 14px;
+                                            colorize: #ef4444;
+                                        }
+                                    }
 
                                     VerticalLayout {
                                         horizontal-stretch: 1;
@@ -1084,16 +1150,18 @@ export component MainWindow inherits Window {
                                         alignment: center;
                                         ActionButton {
                                             label: "Details & Reviews";
-                                            width: 136px;
+                                            width: 144px;
                                             height: 30px;
                                             clicked => { root.open-project-detail(item.provider, item.id, item.content-kind, item.is-modpack); }
                                         }
                                         ActionButton {
                                             label: item.is-modpack ? "Install Pack" : "Add to Instance";
+                                            btn-icon: @image-url("icons/download.svg");
+                                            has-icon: true;
                                             bg: #10b981;
                                             bg-hover: #34d399;
                                             fg: #052e16;
-                                            width: 136px;
+                                            width: 144px;
                                             height: 30px;
                                             clicked => { root.install-catalog-item(item.provider, item.id, item.content-kind, item.is-modpack); }
                                         }
@@ -1137,6 +1205,8 @@ export component MainWindow inherits Window {
                                 spacing: 8px;
                                 ActionButton {
                                     label: root.detail-is-modpack ? "Install Modpack" : "Add to Selected Instance";
+                                    btn-icon: @image-url("icons/download.svg");
+                                    has-icon: true;
                                     bg: #10b981;
                                     bg-hover: #34d399;
                                     fg: #052e16;
@@ -1144,8 +1214,10 @@ export component MainWindow inherits Window {
                                     clicked => { root.install-catalog-item(root.detail-provider, root.detail-id, root.detail-content-kind, root.detail-is-modpack); }
                                 }
                                 ActionButton {
-                                    label: "Webpage";
-                                    width: 96px;
+                                    label: "Web";
+                                    btn-icon: @image-url("icons/external.svg");
+                                    has-icon: true;
+                                    width: 84px;
                                     clicked => { root.open-url(root.detail-webpage-url); }
                                 }
                             }
