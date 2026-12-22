@@ -1,0 +1,26 @@
+pkgbase = redlaunch-bin
+	pkgdesc = Fast, modern cross-platform Minecraft launcher written in Rust + Slint
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/LolFailKO352/RedLaunch
+	arch = x86_64
+	license = GPL-3.0-or-later
+	depends = fontconfig
+	depends = libxkbcommon
+	depends = libxcb
+	depends = libgl
+	depends = hicolor-icon-theme
+	optdepends = java-runtime: use a system Java runtime instead of auto-downloaded Mojang Java
+	optdepends = wayland: native Wayland display support
+	provides = redlaunch
+	conflicts = redlaunch
+	conflicts = redlaunch-git
+	options = !strip
+	source = RedLaunch-v0.1.0-linux-x86_64-portable.tar.gz::https://github.com/LolFailKO352/RedLaunch/releases/download/v0.1.0/RedLaunch-v0.1.0-linux-x86_64-portable.tar.gz
+	source = redlaunch-0.1.0.desktop::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.0/packaging/linux/redlaunch.desktop
+	source = redlaunch-0.1.0.svg::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.0/crates/launcher-ui/ui/icons/logo.svg
+	sha256sums = 3c2f343959833611d621cd46e137b5bdee0ad7afa15b6a803328af6222fc0ae3
+	sha256sums = d8a7068b1cf8ebbd50c332833ad9ab8f088e09013995e16ee650a157ba68953e
+	sha256sums = de876e53e99b4b7aa2d0c1d5ed9c8e203f7807590c0ca860527caa64e57c3357
+
+pkgname = redlaunch-bin

@@ -1,0 +1,33 @@
+# Maintainer: Deeemon <lolfail352@gmail.com>
+pkgname=redlaunch-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Fast, modern cross-platform Minecraft launcher written in Rust + Slint"
+arch=('x86_64')
+url="https://github.com/LolFailKO352/RedLaunch"
+license=('GPL-3.0-or-later')
+depends=('fontconfig' 'libxkbcommon' 'libxcb' 'libgl' 'hicolor-icon-theme')
+optdepends=(
+  'java-runtime: use a system Java runtime instead of auto-downloaded Mojang Java'
+  'wayland: native Wayland display support'
+)
+provides=('redlaunch')
+conflicts=('redlaunch' 'redlaunch-git')
+options=('!strip')
+source=(
+  "RedLaunch-v${pkgver}-linux-x86_64-portable.tar.gz::${url}/releases/download/v${pkgver}/RedLaunch-v${pkgver}-linux-x86_64-portable.tar.gz"
+  "redlaunch-${pkgver}.desktop::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v${pkgver}/packaging/linux/redlaunch.desktop"
+  "redlaunch-${pkgver}.svg::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v${pkgver}/crates/launcher-ui/ui/icons/logo.svg"
+)
+sha256sums=(
+  '3c2f343959833611d621cd46e137b5bdee0ad7afa15b6a803328af6222fc0ae3'
+  'd8a7068b1cf8ebbd50c332833ad9ab8f088e09013995e16ee650a157ba68953e'
+  'de876e53e99b4b7aa2d0c1d5ed9c8e203f7807590c0ca860527caa64e57c3357'
+)
+
+package() {
+  install -Dm755 "${srcdir}/RedLaunch-v${pkgver}-linux-x86_64/redlaunch" "${pkgdir}/usr/bin/redlaunch"
+  install -Dm644 "${srcdir}/redlaunch-${pkgver}.desktop" "${pkgdir}/usr/share/applications/redlaunch.desktop"
+  install -Dm644 "${srcdir}/redlaunch-${pkgver}.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/redlaunch.svg"
+  install -Dm644 "${srcdir}/RedLaunch-v${pkgver}-linux-x86_64/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}
