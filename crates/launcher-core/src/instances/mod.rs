@@ -1,6 +1,6 @@
 pub mod model;
 
-pub use model::{InstalledMod, InstanceConfig, ModLoaderKind};
+pub use model::{ContentFolder, InstalledMod, InstanceConfig, ModLoaderKind};
 
 use crate::{LauncherError, LauncherPaths, Result};
 use chrono::Utc;
@@ -100,7 +100,11 @@ impl InstanceManager {
         };
 
         self.save(&cfg)?;
-        fs::create_dir_all(self.paths.instance_minecraft_dir(&id).join("mods"))?;
+        let mc_dir = self.paths.instance_minecraft_dir(&id);
+        fs::create_dir_all(mc_dir.join("mods"))?;
+        fs::create_dir_all(mc_dir.join("resourcepacks"))?;
+        fs::create_dir_all(mc_dir.join("shaderpacks"))?;
+        fs::create_dir_all(mc_dir.join("saves"))?;
         Ok(cfg)
     }
 
@@ -131,60 +135,124 @@ impl InstanceManager {
         Ok(())
     }
 
-    pub fn list_mods(&self, id: &str) -> Result<Vec<InstalledMod>> {
-        let mods_dir = self.paths.instance_minecraft_dir(id).join("mods");
-        if !mods_dir.exists() {
+    pub fn content_dir(&self, id: &str, folder: ContentFolder) -> std::path::PathBuf {
+        self.paths
+            .instance_minecraft_dir(id)
+            .join(folder.subdir_name())
+    }
+
+    pub fn list_content(&self, id: &str, folder: ContentFolder) -> Result<Vec<InstalledMod>> {
+        let dir = self.content_dir(id, folder);
+        if !dir.exists() {
             return Ok(Vec::new());
         }
-        let mut mods = Vec::new();
-        for entry in fs::read_dir(&mods_dir)? {
+        let mut items = Vec::new();
+        for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
             let file_name = entry.file_name().to_string_lossy().to_string();
-            let enabled = if file_name.ends_with(".jar") {
-                true
-            } else if file_name.ends_with(".jar.disabled") {
-                false
-            } else {
-                continue;
+            let is_dir = path.is_dir();
+
+            let enabled = match folder {
+                ContentFolder::Mods => {
+                    if is_dir {
+                        continue;
+                    }
+                    if file_name.ends_with(".jar") {
+                        true
+                    } else if file_name.ends_with(".jar.disabled") {
+                        false
+                    } else {
+                        continue;
+                    }
+                }
+                ContentFolder::ResourcePacks | ContentFolder::ShaderPacks => {
+                    if file_name.ends_with(".disabled") {
+                        false
+                    } else if is_dir || file_name.ends_with(".zip") {
+                        true
+                    } else {
+                        continue;
+                    }
+                }
+                ContentFolder::Worlds => {
+                    if !is_dir {
+                        continue;
+                    }
+                    true
+                }
             };
-            let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            mods.push(InstalledMod {
+
+            let size_bytes = if is_dir {
+                dir_size_shallow(&path)
+            } else {
+                entry.metadata().map(|m| m.len()).unwrap_or(0)
+            };
+            items.push(InstalledMod {
                 file_name,
                 path,
                 enabled,
+                is_dir,
                 size_bytes,
             });
         }
-        mods.sort_by(|a, b| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()));
-        Ok(mods)
+        items.sort_by(|a, b| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()));
+        Ok(items)
     }
 
-    pub fn toggle_mod(&self, id: &str, file_name: &str) -> Result<bool> {
-        let mods_dir = self.paths.instance_minecraft_dir(id).join("mods");
-        let src = mods_dir.join(file_name);
+    pub fn toggle_content(&self, id: &str, folder: ContentFolder, file_name: &str) -> Result<bool> {
+        if folder == ContentFolder::Worlds {
+            return Ok(true);
+        }
+        let dir = self.content_dir(id, folder);
+        let src = dir.join(file_name);
         if !src.exists() {
-            return Err(LauncherError::Other(format!("Mod not found: {file_name}")));
+            return Err(LauncherError::Other(format!("Item not found: {file_name}")));
         }
         let (dst_name, now_enabled) = if let Some(stripped) = file_name.strip_suffix(".disabled") {
             (stripped.to_string(), true)
         } else {
             (format!("{file_name}.disabled"), false)
         };
-        fs::rename(src, mods_dir.join(dst_name))?;
+        fs::rename(src, dir.join(dst_name))?;
         Ok(now_enabled)
     }
 
-    pub fn delete_mod(&self, id: &str, file_name: &str) -> Result<()> {
-        let path = self.paths.instance_minecraft_dir(id).join("mods").join(file_name);
-        if path.exists() {
+    pub fn delete_content(&self, id: &str, folder: ContentFolder, file_name: &str) -> Result<()> {
+        let path = self.content_dir(id, folder).join(file_name);
+        if path.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else if path.exists() {
             fs::remove_file(path)?;
         }
         Ok(())
     }
+
+    pub fn list_mods(&self, id: &str) -> Result<Vec<InstalledMod>> {
+        self.list_content(id, ContentFolder::Mods)
+    }
+
+    pub fn toggle_mod(&self, id: &str, file_name: &str) -> Result<bool> {
+        self.toggle_content(id, ContentFolder::Mods, file_name)
+    }
+
+    pub fn delete_mod(&self, id: &str, file_name: &str) -> Result<()> {
+        self.delete_content(id, ContentFolder::Mods, file_name)
+    }
+}
+
+fn dir_size_shallow(dir: &Path) -> u64 {
+    let mut sum = 0u64;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for e in entries.flatten() {
+            if let Ok(m) = e.metadata() {
+                if m.is_file() {
+                    sum = sum.saturating_add(m.len());
+                }
+            }
+        }
+    }
+    sum
 }
 
 pub fn sanitize_id(name: &str) -> String {

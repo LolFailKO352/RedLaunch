@@ -78,18 +78,7 @@ pub async fn prepare_and_launch(
 
     let mut meta: VersionMeta = serde_json::from_str(&fs::read_to_string(&ver_json_path)?)?;
 
-    // 3. Apply ModLoader overlay (Fabric / Quilt / etc.)
-    if instance.loader != ModLoaderKind::Vanilla {
-        emit_progress(
-            "Mod Loader",
-            0,
-            1,
-            &format!("Resolving {} profile...", instance.loader.display_name()),
-        );
-        loaders::apply_loader_profile(client, paths, instance, &mut meta, &log_tx).await?;
-    }
-
-    // 4. Download client JAR
+    // 3. Download client JAR first (Forge/NeoForge processors need the Vanilla client JAR)
     let client_jar = ver_dir.join(format!("{}.jar", instance.mc_version));
     if let Some(client_dl) = meta.downloads.as_ref().and_then(|d| d.client.as_ref()) {
         emit_progress("Client", 0, 1, "Downloading Minecraft client JAR...");
@@ -101,6 +90,26 @@ pub async fn prepare_and_launch(
                 sha1: client_dl.sha1.clone(),
                 label: format!("{}.jar", instance.mc_version),
             },
+        )
+        .await?;
+    }
+
+    // 4. Apply ModLoader overlay (Fabric / Quilt / Forge / NeoForge)
+    if instance.loader != ModLoaderKind::Vanilla {
+        emit_progress(
+            "Mod Loader",
+            0,
+            1,
+            &format!("Resolving {} profile...", instance.loader.display_name()),
+        );
+        loaders::apply_loader_profile(
+            client,
+            paths,
+            instance,
+            &java_bin,
+            &client_jar,
+            &mut meta,
+            &log_tx,
         )
         .await?;
     }
@@ -269,9 +278,9 @@ pub async fn prepare_and_launch(
     vars.insert("clientid", "0".to_string());
     vars.insert("auth_xuid", "0".to_string());
     vars.insert("user_type", account.user_type().to_string());
-    vars.insert("version_type", "MinecraftRustLauncher".to_string());
+    vars.insert("version_type", "RedLaunch".to_string());
     vars.insert("natives_directory", natives_dir.to_string_lossy().to_string());
-    vars.insert("launcher_name", "MinecraftRustLauncher".to_string());
+    vars.insert("launcher_name", "RedLaunch".to_string());
     vars.insert("launcher_version", env!("CARGO_PKG_VERSION").to_string());
     vars.insert("classpath", classpath.clone());
     vars.insert("user_properties", "{}".to_string());

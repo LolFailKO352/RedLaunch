@@ -2,6 +2,12 @@ use crate::{LauncherPaths, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 
+/// Compile-time secrets injected during CI release builds (GitHub Actions Secrets).
+/// Regular end users never need to configure API keys or OAuth Client IDs.
+pub const BUILTIN_MS_CLIENT_ID: Option<&str> = option_env!("REDLAUNCH_MS_CLIENT_ID");
+pub const BUILTIN_CF_API_KEY: Option<&str> = option_env!("REDLAUNCH_CF_API_KEY");
+pub const BUILTIN_CF_PROXY_URL: Option<&str> = option_env!("REDLAUNCH_CF_PROXY_URL");
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
@@ -12,11 +18,12 @@ pub struct LauncherConfig {
     pub max_concurrent_downloads: usize,
     pub close_launcher_on_game_start: bool,
     pub show_console_on_launch: bool,
-    /// Optional custom Microsoft Entra / Azure App Client ID for Device Code OAuth.
-    /// Leave empty to configure later in Settings (see README).
+    /// Optional advanced override for Microsoft Entra / Azure App Client ID.
     pub microsoft_client_id: String,
-    /// Optional CurseForge Core API key for searching/downloading CurseForge mods & packs.
+    /// Optional advanced override for CurseForge Core API key.
     pub curseforge_api_key: String,
+    /// Optional CurseForge proxy base URL (e.g. Cloudflare Worker holding the API key server-side).
+    pub curseforge_proxy_url: String,
 }
 
 impl Default for LauncherConfig {
@@ -31,6 +38,7 @@ impl Default for LauncherConfig {
             show_console_on_launch: true,
             microsoft_client_id: String::new(),
             curseforge_api_key: String::new(),
+            curseforge_proxy_url: String::new(),
         }
     }
 }
@@ -50,5 +58,38 @@ impl LauncherConfig {
         let raw = toml::to_string_pretty(self)?;
         fs::write(&paths.config_file, raw)?;
         Ok(())
+    }
+
+    /// Returns the effective Microsoft OAuth Client ID (user override > compile-time baked secret).
+    pub fn effective_ms_client_id(&self) -> Option<String> {
+        if !self.microsoft_client_id.trim().is_empty() {
+            return Some(self.microsoft_client_id.trim().to_string());
+        }
+        BUILTIN_MS_CLIENT_ID
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+
+    /// Returns the effective CurseForge API key (user override > compile-time baked secret).
+    pub fn effective_cf_api_key(&self) -> Option<String> {
+        if !self.curseforge_api_key.trim().is_empty() {
+            return Some(self.curseforge_api_key.trim().to_string());
+        }
+        BUILTIN_CF_API_KEY
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+
+    /// Returns the effective CurseForge proxy URL if configured (allows keyless client access).
+    pub fn effective_cf_proxy_url(&self) -> Option<String> {
+        if !self.curseforge_proxy_url.trim().is_empty() {
+            return Some(self.curseforge_proxy_url.trim().trim_end_matches('/').to_string());
+        }
+        BUILTIN_CF_PROXY_URL
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.trim_end_matches('/').to_string())
     }
 }

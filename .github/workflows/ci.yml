@@ -45,5 +45,9 @@ jobs:
       - name: Run unit tests (launcher-core)
         run: cargo test -p launcher-core
 
-      - name: Build launcher (release)
+      - name: Build RedLaunch (release)
+        env:
+          REDLAUNCH_MS_CLIENT_ID: ${{ secrets.REDLAUNCH_MS_CLIENT_ID }}
+          REDLAUNCH_CF_API_KEY: ${{ secrets.REDLAUNCH_CF_API_KEY }}
+          REDLAUNCH_CF_PROXY_URL: ${{ secrets.REDLAUNCH_CF_PROXY_URL }}
         run: cargo build --release -p launcher-ui

@@ -5,12 +5,16 @@ use launcher_core::accounts::{
     Account, AccountKind, AccountStore,
 };
 use launcher_core::config::LauncherConfig;
-use launcher_core::instances::{InstanceConfig, InstanceManager, ModLoaderKind};
+use launcher_core::instances::{ContentFolder, InstanceConfig, InstanceManager, ModLoaderKind};
 use launcher_core::java::detect_java_installations;
 use launcher_core::minecraft::download::ProgressEvent;
 use launcher_core::minecraft::launch::prepare_and_launch;
 use launcher_core::minecraft::manifest::VersionManifest;
-use launcher_core::providers::{modrinth, search_catalog, ContentKind, ProviderKind, SearchQuery};
+use launcher_core::providers::{
+    fetch_project_details, install_content_from_provider, install_modpack_from_provider,
+    search_catalog, ContentKind, ProviderKind, SearchQuery,
+};
+use launcher_core::reviews::ReviewStore;
 use launcher_core::LauncherPaths;
 use reqwest::Client;
 use slint::{ModelRc, SharedString, VecModel};
@@ -21,6 +25,7 @@ struct AppState {
     paths: LauncherPaths,
     config: Mutex<LauncherConfig>,
     accounts: Mutex<AccountStore>,
+    reviews: Mutex<ReviewStore>,
     instances: Mutex<Vec<InstanceConfig>>,
     filtered_instances: Mutex<Vec<InstanceConfig>>,
     manifest: Mutex<Option<VersionManifest>>,
@@ -33,16 +38,16 @@ impl AppState {
         let paths = LauncherPaths::detect()?;
         let config = LauncherConfig::load(&paths)?;
         let accounts = AccountStore::load(&paths)?;
+        let reviews = ReviewStore::load(&paths)?;
         let inst_mgr = InstanceManager::new(paths.clone());
         let instances = inst_mgr.list()?;
-        let client = Client::builder()
-            .user_agent("MinecraftRustLauncher/0.1.0")
-            .build()?;
+        let client = Client::builder().user_agent("RedLaunch/0.1.0").build()?;
 
         Ok(Self {
             paths,
             config: Mutex::new(config),
             accounts: Mutex::new(accounts),
+            reviews: Mutex::new(reviews),
             filtered_instances: Mutex::new(instances.clone()),
             instances: Mutex::new(instances),
             manifest: Mutex::new(None),
@@ -65,12 +70,12 @@ fn main() -> anyhow::Result<()> {
 
     let ui = MainWindow::new()?;
 
-    // Populate initial UI state instantaneously (non-blocking)
+    // Populate initial UI state instantaneously (zero blocking on main thread)
     sync_instances_to_ui(&ui, &state);
     sync_accounts_to_ui(&ui, &state);
     sync_settings_to_ui(&ui, &state);
 
-    // Async background Java scan so window opens in <50ms
+    // Async background Java scan
     {
         let ui_weak = ui.as_weak();
         rt.spawn_blocking(move || {
@@ -90,37 +95,59 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // Background fetch of Mojang version manifest
+    // Background fetch of Mojang version manifest + featured Modrinth modpacks
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
         rt.spawn(async move {
-            match VersionManifest::fetch(&state.client, &state.paths).await {
-                Ok(manifest) => {
-                    let releases: Vec<SharedString> = manifest
-                        .releases()
-                        .into_iter()
-                        .take(40)
-                        .map(|v| SharedString::from(v.id.as_str()))
-                        .collect();
-                    let latest = manifest.latest.release.clone();
-                    *state.manifest.lock().unwrap() = Some(manifest);
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = ui_weak.upgrade() {
-                            ui.set_mc_versions(ModelRc::new(VecModel::from(releases)));
-                            ui.set_new_inst_mc_version(latest.into());
-                            ui.set_status_text("Loaded Mojang version manifest".into());
-                        }
-                    });
-                }
-                Err(e) => {
-                    let msg = format!("Offline / manifest fetch failed: {e}");
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = ui_weak.upgrade() {
-                            ui.set_status_text(msg.into());
-                        }
-                    });
-                }
+            if let Ok(manifest) = VersionManifest::fetch(&state.client, &state.paths).await {
+                let releases: Vec<SharedString> = manifest
+                    .releases()
+                    .into_iter()
+                    .take(40)
+                    .map(|v| SharedString::from(v.id.as_str()))
+                    .collect();
+                let latest = manifest.latest.release.clone();
+                *state.manifest.lock().unwrap() = Some(manifest);
+                let ui_c = ui_weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_c.upgrade() {
+                        ui.set_mc_versions(ModelRc::new(VecModel::from(releases)));
+                        ui.set_new_inst_mc_version(latest.into());
+                    }
+                });
+            }
+
+            // Preload popular Modrinth modpacks so Discover tab opens populated
+            let cfg = state.config.lock().unwrap().clone();
+            let q = SearchQuery {
+                query: String::new(),
+                provider: ProviderKind::Modrinth,
+                kind: ContentKind::Modpack,
+                mc_version: None,
+                loader: None,
+                limit: 20,
+            };
+            if let Ok(items) = search_catalog(&state.client, &cfg, &q).await {
+                let ui_items: Vec<CatalogItemUi> = items
+                    .into_iter()
+                    .map(|it| CatalogItemUi {
+                        id: it.id.into(),
+                        provider: it.provider.display_name().into(),
+                        title: it.title.into(),
+                        author: it.author.into(),
+                        description: it.description.into(),
+                        downloads: format_downloads(it.downloads).into(),
+                        content_kind: "Modpacks".into(),
+                        is_modpack: true,
+                    })
+                    .collect();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        ui.set_catalog_items(ModelRc::new(VecModel::from(ui_items)));
+                        ui.set_status_text("Ready".into());
+                    }
+                });
             }
         });
     }
@@ -204,8 +231,68 @@ fn main() -> anyhow::Result<()> {
                         ui.set_show_new_instance(false);
                         ui.set_status_text(format!("Created instance '{}'", inst.name).into());
                     }
-                    Err(e) => {
-                        ui.set_status_text(format!("Error: {e}").into());
+                    Err(e) => ui.set_status_text(format!("Error: {e}").into()),
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        ui.on_open_edit_instance(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(inst) = selected_instance(&ui, &state) {
+                    let g = state.config.lock().unwrap().clone();
+                    ui.set_edit_inst_name(inst.name.into());
+                    ui.set_edit_inst_group(inst.group.into());
+                    ui.set_edit_inst_min_ram(inst.min_memory_mb.unwrap_or(g.default_min_memory_mb) as i32);
+                    ui.set_edit_inst_max_ram(inst.max_memory_mb.unwrap_or(g.default_max_memory_mb) as i32);
+                    ui.set_edit_inst_java(inst.java_path.unwrap_or_default().into());
+                    ui.set_edit_inst_jvm_args(inst.jvm_args.unwrap_or_default().into());
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        ui.on_save_edit_instance(move |name, group, min_ram, max_ram, java, jvm_args| {
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(mut inst) = selected_instance(&ui, &state) {
+                    if !name.trim().is_empty() {
+                        inst.name = name.trim().to_string();
+                    }
+                    inst.group = if group.trim().is_empty() {
+                        "Default".to_string()
+                    } else {
+                        group.trim().to_string()
+                    };
+                    inst.min_memory_mb = Some(min_ram.max(512) as u32);
+                    inst.max_memory_mb = Some(max_ram.max(min_ram).max(1024) as u32);
+                    inst.java_path = if java.trim().is_empty() {
+                        None
+                    } else {
+                        Some(java.trim().to_string())
+                    };
+                    inst.jvm_args = if jvm_args.trim().is_empty() {
+                        None
+                    } else {
+                        Some(jvm_args.trim().to_string())
+                    };
+
+                    let mgr = InstanceManager::new(state.paths.clone());
+                    match mgr.save(&inst) {
+                        Ok(()) => {
+                            if let Ok(list) = mgr.list() {
+                                *state.instances.lock().unwrap() = list;
+                            }
+                            sync_instances_to_ui(&ui, &state);
+                            ui.set_show_edit_instance(false);
+                            ui.set_status_text(format!("Saved settings for '{}'", inst.name).into());
+                        }
+                        Err(e) => ui.set_status_text(format!("Save error: {e}").into()),
                     }
                 }
             }
@@ -217,8 +304,7 @@ fn main() -> anyhow::Result<()> {
         let state = Arc::clone(&state);
         ui.on_duplicate_selected(move || {
             if let Some(ui) = ui_weak.upgrade() {
-                let inst = selected_instance(&ui, &state);
-                if let Some(inst) = inst {
+                if let Some(inst) = selected_instance(&ui, &state) {
                     let mgr = InstanceManager::new(state.paths.clone());
                     let copy_name = format!("{} Copy", inst.name);
                     match mgr.duplicate(&inst.id, copy_name) {
@@ -241,8 +327,7 @@ fn main() -> anyhow::Result<()> {
         let state = Arc::clone(&state);
         ui.on_delete_selected(move || {
             if let Some(ui) = ui_weak.upgrade() {
-                let inst = selected_instance(&ui, &state);
-                if let Some(inst) = inst {
+                if let Some(inst) = selected_instance(&ui, &state) {
                     let mgr = InstanceManager::new(state.paths.clone());
                     match mgr.delete(&inst.id) {
                         Ok(()) => {
@@ -276,13 +361,22 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // === Mods manager callbacks ===
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_clear_blocked_mods(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_blocked_mods(ModelRc::new(VecModel::from(Vec::<BlockedModUi>::new())));
+            }
+        });
+    }
+
+    // === Instance Content Manager callbacks (Mods / Resource Packs / Shaders / Worlds) ===
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
-        ui.on_load_mods_for_selected(move || {
+        ui.on_load_content_for_selected(move |tab_label| {
             if let Some(ui) = ui_weak.upgrade() {
-                sync_mods_to_ui(&ui, &state);
+                sync_content_to_ui(&ui, &state, ContentFolder::from_label(tab_label.as_str()));
             }
         });
     }
@@ -290,14 +384,15 @@ fn main() -> anyhow::Result<()> {
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
-        ui.on_toggle_mod(move |file_name| {
+        ui.on_open_content_subfolder(move |tab_label| {
             if let Some(ui) = ui_weak.upgrade() {
                 if let Some(inst) = selected_instance(&ui, &state) {
                     let mgr = InstanceManager::new(state.paths.clone());
-                    if let Err(e) = mgr.toggle_mod(&inst.id, file_name.as_str()) {
-                        ui.set_status_text(format!("Mod toggle failed: {e}").into());
+                    let dir = mgr.content_dir(&inst.id, ContentFolder::from_label(tab_label.as_str()));
+                    let _ = std::fs::create_dir_all(&dir);
+                    if let Err(e) = open::that(&dir) {
+                        ui.set_status_text(format!("Failed to open folder: {e}").into());
                     }
-                    sync_mods_to_ui(&ui, &state);
                 }
             }
         });
@@ -306,14 +401,32 @@ fn main() -> anyhow::Result<()> {
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
-        ui.on_delete_mod(move |file_name| {
+        ui.on_toggle_content_item(move |tab_label, file_name| {
             if let Some(ui) = ui_weak.upgrade() {
                 if let Some(inst) = selected_instance(&ui, &state) {
+                    let folder = ContentFolder::from_label(tab_label.as_str());
                     let mgr = InstanceManager::new(state.paths.clone());
-                    if let Err(e) = mgr.delete_mod(&inst.id, file_name.as_str()) {
-                        ui.set_status_text(format!("Mod delete failed: {e}").into());
+                    if let Err(e) = mgr.toggle_content(&inst.id, folder, file_name.as_str()) {
+                        ui.set_status_text(format!("Toggle failed: {e}").into());
                     }
-                    sync_mods_to_ui(&ui, &state);
+                    sync_content_to_ui(&ui, &state, folder);
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        ui.on_delete_content_item(move |tab_label, file_name| {
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(inst) = selected_instance(&ui, &state) {
+                    let folder = ContentFolder::from_label(tab_label.as_str());
+                    let mgr = InstanceManager::new(state.paths.clone());
+                    if let Err(e) = mgr.delete_content(&inst.id, folder, file_name.as_str()) {
+                        ui.set_status_text(format!("Delete failed: {e}").into());
+                    }
+                    sync_content_to_ui(&ui, &state, folder);
                 }
             }
         });
@@ -332,7 +445,7 @@ fn main() -> anyhow::Result<()> {
             };
             let account = state.accounts.lock().unwrap().active().cloned();
             let Some(mut account) = account else {
-                ui.set_status_text("No account selected! Add an account in the Accounts tab.".into());
+                ui.set_status_text("Sign in with Microsoft or add an Offline account first!".into());
                 ui.set_active_tab(2);
                 return;
             };
@@ -345,16 +458,17 @@ fn main() -> anyhow::Result<()> {
             let ui_weak_task = ui.as_weak();
             let state = Arc::clone(&state);
             rt.spawn(async move {
-                // Refresh MS token if expired
                 if account.kind == AccountKind::Microsoft && account.is_expired() {
-                    let cid = state.config.lock().unwrap().microsoft_client_id.clone();
-                    if let Ok(refreshed) =
-                        refresh_microsoft_account(&state.client, &cid, &account).await
-                    {
-                        let mut store = state.accounts.lock().unwrap();
-                        store.add_or_update(refreshed.clone());
-                        let _ = store.save(&state.paths);
-                        account = refreshed;
+                    let maybe_cid = state.config.lock().unwrap().effective_ms_client_id();
+                    if let Some(cid) = maybe_cid {
+                        if let Ok(refreshed) =
+                            refresh_microsoft_account(&state.client, &cid, &account).await
+                        {
+                            let mut store = state.accounts.lock().unwrap();
+                            store.add_or_update(refreshed.clone());
+                            let _ = store.save(&state.paths);
+                            account = refreshed;
+                        }
                     }
                 }
 
@@ -364,11 +478,7 @@ fn main() -> anyhow::Result<()> {
                 let ui_prog = ui_weak_task.clone();
                 tokio::spawn(async move {
                     while let Some(ev) = prog_rx.recv().await {
-                        let frac = if ev.total > 0 {
-                            ev.current as f32 / ev.total as f32
-                        } else {
-                            0.0
-                        };
+                        let frac = if ev.total > 0 { ev.current as f32 / ev.total as f32 } else { 0.0 };
                         let text = format!("{}: {}/{} ({})", ev.stage, ev.current, ev.total, ev.message);
                         let ui_c = ui_prog.clone();
                         let _ = slint::invoke_from_event_loop(move || {
@@ -425,13 +535,13 @@ fn main() -> anyhow::Result<()> {
                         let exit_msg = tokio::select! {
                             status = running.child.wait() => {
                                 match status {
-                                    Ok(s) => format!("[Launcher] Minecraft exited with {s}"),
-                                    Err(e) => format!("[Launcher] Wait error: {e}"),
+                                    Ok(s) => format!("[RedLaunch] Minecraft exited with {s}"),
+                                    Err(e) => format!("[RedLaunch] Wait error: {e}"),
                                 }
                             }
                             _ = kill_rx => {
                                 let _ = running.child.kill().await;
-                                "[Launcher] Minecraft process killed by user.".to_string()
+                                "[RedLaunch] Minecraft process killed by user.".to_string()
                             }
                         };
                         let _ = log_tx.send(exit_msg.clone());
@@ -470,7 +580,7 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // === Catalog Browser callbacks ===
+    // === Discover, Project Details & User Reviews ===
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
@@ -478,11 +588,8 @@ fn main() -> anyhow::Result<()> {
         ui.on_search_catalog(move |provider_str, kind_str, query_str| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let provider = ProviderKind::from_label(provider_str.as_str());
-            let kind = if kind_str == "Mods" {
-                ContentKind::Mod
-            } else {
-                ContentKind::Modpack
-            };
+            let kind = ContentKind::from_label(kind_str.as_str());
+            let kind_label = kind_str.to_string();
             let (mc_ver, loader) = if kind == ContentKind::Mod {
                 selected_instance(&ui, &state)
                     .map(|i| (Some(i.mc_version), Some(i.loader)))
@@ -517,6 +624,7 @@ fn main() -> anyhow::Result<()> {
                                 author: it.author.into(),
                                 description: it.description.into(),
                                 downloads: format_downloads(it.downloads).into(),
+                                content_kind: kind_label.clone().into(),
                                 is_modpack: it.kind == ContentKind::Modpack,
                             })
                             .collect();
@@ -544,14 +652,117 @@ fn main() -> anyhow::Result<()> {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
         let rt = Arc::clone(&rt);
-        ui.on_install_catalog_item(move |provider_str, id_str, is_modpack| {
+        ui.on_open_project_detail(move |provider_str, id_str, kind_str, is_modpack| {
             let Some(ui) = ui_weak.upgrade() else { return };
-            if provider_str != "Modrinth" {
-                ui.set_status_text(
-                    format!("1-click install for {provider_str} is coming in Phase 2 (Modrinth works now!).").into(),
-                );
+            let provider = ProviderKind::from_label(provider_str.as_str());
+            let prov_name = provider.display_name().to_string();
+            let pid = id_str.to_string();
+
+            ui.set_show_project_detail(true);
+            ui.set_detail_provider(prov_name.clone().into());
+            ui.set_detail_id(pid.clone().into());
+            ui.set_detail_content_kind(kind_str);
+            ui.set_detail_is_modpack(is_modpack);
+            ui.set_detail_title("Loading details...".into());
+            ui.set_detail_body("".into());
+            sync_reviews_to_ui(&ui, &state, &prov_name, &pid);
+
+            let ui_weak_task = ui.as_weak();
+            let state = Arc::clone(&state);
+            rt.spawn(async move {
+                let cfg = state.config.lock().unwrap().clone();
+                match fetch_project_details(&state.client, &cfg, provider, &pid, is_modpack).await {
+                    Ok(det) => {
+                        let stats = format!(
+                            "by {}  •  {} downloads  •  {}",
+                            det.author,
+                            format_downloads(det.downloads),
+                            det.community_metric_label
+                        );
+                        let vers = if !det.game_versions.is_empty() || !det.loaders.is_empty() {
+                            format!(
+                                "MC: {}  |  Loaders: {}",
+                                if det.game_versions.is_empty() {
+                                    "various".to_string()
+                                } else {
+                                    det.game_versions.join(", ")
+                                },
+                                if det.loaders.is_empty() {
+                                    "auto".to_string()
+                                } else {
+                                    det.loaders.join(", ")
+                                }
+                            )
+                        } else {
+                            String::new()
+                        };
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak_task.upgrade() {
+                                ui.set_detail_title(det.title.into());
+                                ui.set_detail_author(det.author.into());
+                                ui.set_detail_stats(stats.into());
+                                ui.set_detail_versions(vers.into());
+                                ui.set_detail_body(det.body.into());
+                                ui.set_detail_webpage_url(det.webpage_url.into());
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        let msg = format!("Could not load details: {e}");
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak_task.upgrade() {
+                                ui.set_detail_title("Details unavailable".into());
+                                ui.set_detail_body(msg.into());
+                            }
+                        });
+                    }
+                }
+            });
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        ui.on_submit_review(move |provider_str, id_str, rating, comment| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let trimmed = comment.trim();
+            if trimmed.is_empty() {
+                ui.set_status_text("Write a short comment before posting your review".into());
                 return;
             }
+            let author = state
+                .accounts
+                .lock()
+                .unwrap()
+                .active()
+                .map(|a| a.username.clone())
+                .unwrap_or_else(|| "Player".to_string());
+            {
+                let mut store = state.reviews.lock().unwrap();
+                store.add_review(
+                    provider_str.to_string(),
+                    id_str.to_string(),
+                    author,
+                    rating.clamp(1, 5) as u8,
+                    trimmed.to_string(),
+                );
+                let _ = store.save(&state.paths);
+            }
+            ui.set_draft_review_comment("".into());
+            sync_reviews_to_ui(&ui, &state, provider_str.as_str(), id_str.as_str());
+            ui.set_status_text("Review posted!".into());
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        let rt = Arc::clone(&rt);
+        ui.on_install_catalog_item(move |provider_str, id_str, kind_str, is_modpack| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let provider = ProviderKind::from_label(provider_str.as_str());
+            let kind = ContentKind::from_label(kind_str.as_str());
             let ui_weak_task = ui.as_weak();
             let state = Arc::clone(&state);
             let project_id = id_str.to_string();
@@ -559,14 +770,14 @@ fn main() -> anyhow::Result<()> {
             if is_modpack {
                 ui.set_progress_visible(true);
                 ui.set_progress_value(0.0);
-                ui.set_status_text("Installing Modrinth modpack...".into());
+                ui.set_status_text(format!("Installing {} modpack...", provider.display_name()).into());
                 rt.spawn(async move {
                     let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel::<ProgressEvent>();
                     let ui_prog = ui_weak_task.clone();
                     tokio::spawn(async move {
                         while let Some(ev) = prog_rx.recv().await {
                             let frac = if ev.total > 0 { ev.current as f32 / ev.total as f32 } else { 0.0 };
-                            let txt = format!("Modpack: {}/{} ({})", ev.current, ev.total, ev.message);
+                            let txt = format!("{}: {}/{} ({})", ev.stage, ev.current, ev.total, ev.message);
                             let ui_c = ui_prog.clone();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(ui) = ui_c.upgrade() {
@@ -577,13 +788,13 @@ fn main() -> anyhow::Result<()> {
                         }
                     });
 
-                    let conc = state.config.lock().unwrap().max_concurrent_downloads;
-                    let res = modrinth::install_modpack(
+                    let cfg = state.config.lock().unwrap().clone();
+                    let res = install_modpack_from_provider(
                         &state.client,
+                        &cfg,
                         &state.paths,
+                        provider,
                         &project_id,
-                        None,
-                        conc,
                         Some(&prog_tx),
                     )
                     .await;
@@ -592,13 +803,26 @@ fn main() -> anyhow::Result<()> {
                         if let Some(ui) = ui_weak_task.upgrade() {
                             ui.set_progress_visible(false);
                             match res {
-                                Ok(inst) => {
+                                Ok(out) => {
                                     if let Ok(list) = InstanceManager::new(state.paths.clone()).list() {
                                         *state.instances.lock().unwrap() = list;
                                     }
                                     sync_instances_to_ui(&ui, &state);
+                                    if !out.blocked_mods.is_empty() {
+                                        let bms: Vec<BlockedModUi> = out
+                                            .blocked_mods
+                                            .into_iter()
+                                            .map(|b| BlockedModUi {
+                                                name: b.name.into(),
+                                                url: b.url.into(),
+                                            })
+                                            .collect();
+                                        ui.set_blocked_mods(ModelRc::new(VecModel::from(bms)));
+                                    }
                                     ui.set_active_tab(0);
-                                    ui.set_status_text(format!("Installed modpack '{}'!", inst.name).into());
+                                    ui.set_status_text(
+                                        format!("Installed modpack '{}'!", out.instance.name).into(),
+                                    );
                                 }
                                 Err(e) => ui.set_status_text(format!("Modpack install failed: {e}").into()),
                             }
@@ -607,20 +831,39 @@ fn main() -> anyhow::Result<()> {
                 });
             } else {
                 let Some(inst) = selected_instance(&ui, &state) else {
-                    ui.set_status_text("Select an instance in the Instances tab first!".into());
+                    ui.set_status_text("Select an instance/modpack in the Instances tab first!".into());
                     return;
                 };
-                ui.set_status_text(format!("Installing mod into '{}'...", inst.name).into());
+                ui.set_status_text(
+                    format!("Installing {} into '{}'...", kind.label(), inst.name).into(),
+                );
                 rt.spawn(async move {
-                    let res = modrinth::install_mod(&state.client, &state.paths, &inst, &project_id).await;
+                    let cfg = state.config.lock().unwrap().clone();
+                    let res = install_content_from_provider(
+                        &state.client,
+                        &cfg,
+                        &state.paths,
+                        provider,
+                        &inst,
+                        &project_id,
+                        kind,
+                    )
+                    .await;
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui_weak_task.upgrade() {
                             match res {
                                 Ok(fname) => {
-                                    sync_mods_to_ui(&ui, &state);
-                                    ui.set_status_text(format!("Installed {fname} into '{}'", inst.name).into());
+                                    let folder = match kind {
+                                        ContentKind::ResourcePack => ContentFolder::ResourcePacks,
+                                        ContentKind::ShaderPack => ContentFolder::ShaderPacks,
+                                        _ => ContentFolder::Mods,
+                                    };
+                                    sync_content_to_ui(&ui, &state, folder);
+                                    ui.set_status_text(
+                                        format!("Added {fname} to '{}'", inst.name).into(),
+                                    );
                                 }
-                                Err(e) => ui.set_status_text(format!("Mod install failed: {e}").into()),
+                                Err(e) => ui.set_status_text(format!("Install failed: {e}").into()),
                             }
                         }
                     });
@@ -658,8 +901,13 @@ fn main() -> anyhow::Result<()> {
         let rt = Arc::clone(&rt);
         ui.on_start_ms_login(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            let client_id = state.config.lock().unwrap().microsoft_client_id.clone();
-            ui.set_ms_auth_status("Starting Microsoft OAuth device flow...".into());
+            let Some(client_id) = state.config.lock().unwrap().effective_ms_client_id() else {
+                ui.set_ms_auth_status(
+                    "Local dev build has no Microsoft Client ID baked in yet. Set REDLAUNCH_MS_CLIENT_ID in GitHub Secrets for release builds (or override in Settings -> Advanced).".into(),
+                );
+                return;
+            };
+            ui.set_ms_auth_status("Starting Microsoft sign-in...".into());
             let ui_weak_task = ui.as_weak();
             let state = Arc::clone(&state);
 
@@ -668,12 +916,15 @@ fn main() -> anyhow::Result<()> {
                     Ok(prompt) => {
                         let code = prompt.user_code.clone();
                         let url = prompt.verification_uri.clone();
+                        let _ = open::that(&url);
                         let ui_c = ui_weak_task.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(ui) = ui_c.upgrade() {
                                 ui.set_ms_device_code(code.into());
                                 ui.set_ms_verification_url(url.into());
-                                ui.set_ms_auth_status("Waiting for you to sign in in your browser...".into());
+                                ui.set_ms_auth_status(
+                                    "Browser opened! Enter the code above to sign in...".into(),
+                                );
                             }
                         });
 
@@ -802,7 +1053,7 @@ fn main() -> anyhow::Result<()> {
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
-        ui.on_save_settings(move |java_path, min_ram, max_ram, jvm_args, ms_cid, cf_key| {
+        ui.on_save_settings(move |java_path, min_ram, max_ram, jvm_args, ms_cid, cf_key, cf_proxy| {
             if let Some(ui) = ui_weak.upgrade() {
                 let mut cfg = state.config.lock().unwrap();
                 cfg.default_java_path = if java_path.trim().is_empty() {
@@ -815,6 +1066,7 @@ fn main() -> anyhow::Result<()> {
                 cfg.default_jvm_args = jvm_args.to_string();
                 cfg.microsoft_client_id = ms_cid.trim().to_string();
                 cfg.curseforge_api_key = cf_key.trim().to_string();
+                cfg.curseforge_proxy_url = cf_proxy.trim().to_string();
                 match cfg.save(&state.paths) {
                     Ok(()) => ui.set_status_text("Settings saved".into()),
                     Err(e) => ui.set_status_text(format!("Failed to save settings: {e}").into()),
@@ -832,6 +1084,14 @@ fn main() -> anyhow::Result<()> {
 
     ui.run()?;
     Ok(())
+}
+
+fn selected_instance(ui: &MainWindow, state: &AppState) -> Option<InstanceConfig> {
+    let idx = ui.get_selected_instance_index();
+    if idx < 0 {
+        return None;
+    }
+    state.filtered_instances.lock().unwrap().get(idx as usize).cloned()
 }
 
 fn sync_instances_to_ui(ui: &MainWindow, state: &AppState) {
@@ -881,7 +1141,7 @@ fn sync_accounts_to_ui(ui: &MainWindow, state: &AppState) {
                 AccountKind::Offline => "Offline",
             }
         ),
-        None => "No account selected".to_string(),
+        None => "No account".to_string(),
     };
     let items: Vec<AccountItem> = store
         .accounts
@@ -908,30 +1168,53 @@ fn sync_settings_to_ui(ui: &MainWindow, state: &AppState) {
     ui.set_cfg_jvm_args(cfg.default_jvm_args.clone().into());
     ui.set_cfg_ms_client_id(cfg.microsoft_client_id.clone().into());
     ui.set_cfg_cf_api_key(cfg.curseforge_api_key.clone().into());
+    ui.set_cfg_cf_proxy_url(cfg.curseforge_proxy_url.clone().into());
 }
 
-fn sync_mods_to_ui(ui: &MainWindow, state: &AppState) {
+fn sync_content_to_ui(ui: &MainWindow, state: &AppState, folder: ContentFolder) {
     let Some(inst) = selected_instance(ui, state) else { return };
     let mgr = InstanceManager::new(state.paths.clone());
-    if let Ok(mods) = mgr.list_mods(&inst.id) {
-        let items: Vec<ModItem> = mods
+    if let Ok(items) = mgr.list_content(&inst.id, folder) {
+        let ui_items: Vec<ModItem> = items
             .into_iter()
             .map(|m| ModItem {
                 file_name: m.file_name.into(),
                 enabled: m.enabled,
-                size_label: format!("{:.1} KB", m.size_bytes as f64 / 1024.0).into(),
+                size_label: if m.is_dir && folder == ContentFolder::Worlds {
+                    "World".into()
+                } else {
+                    format!("{:.1} KB", m.size_bytes as f64 / 1024.0).into()
+                },
             })
             .collect();
-        ui.set_installed_mods(ModelRc::new(VecModel::from(items)));
+        ui.set_installed_mods(ModelRc::new(VecModel::from(ui_items)));
     }
 }
 
-fn selected_instance(ui: &MainWindow, state: &AppState) -> Option<InstanceConfig> {
-    let idx = ui.get_selected_instance_index();
-    if idx < 0 {
-        return None;
-    }
-    state.filtered_instances.lock().unwrap().get(idx as usize).cloned()
+fn sync_reviews_to_ui(ui: &MainWindow, state: &AppState, provider: &str, project_id: &str) {
+    let store = state.reviews.lock().unwrap();
+    let list = store.list_for(provider, project_id);
+    let avg_label = match store.average_rating(provider, project_id) {
+        Some((avg, count)) => format!("★ {avg:.1} / 5 ({count})"),
+        None => "No user reviews yet".to_string(),
+    };
+    let ui_revs: Vec<ReviewItemUi> = list
+        .into_iter()
+        .map(|r| {
+            let filled = "★".repeat(r.rating as usize);
+            let empty = "☆".repeat(5usize.saturating_sub(r.rating as usize));
+            ReviewItemUi {
+                id: r.id.into(),
+                author: r.author.into(),
+                stars_text: format!("{filled}{empty}").into(),
+                rating: r.rating as i32,
+                comment: r.comment.into(),
+                date_label: r.created_at.format("%Y-%m-%d").to_string().into(),
+            }
+        })
+        .collect();
+    ui.set_detail_avg_rating(avg_label.into());
+    ui.set_detail_reviews(ModelRc::new(VecModel::from(ui_revs)));
 }
 
 fn format_downloads(n: u64) -> String {

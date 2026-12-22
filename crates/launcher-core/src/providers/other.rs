@@ -1,24 +1,47 @@
-use crate::providers::{CatalogItem, ContentKind, ProviderKind, SearchQuery};
-use crate::{LauncherError, Result};
-use reqwest::Client;
+use crate::config::LauncherConfig;
+use crate::instances::{InstanceConfig, InstanceManager, ModLoaderKind};
+use crate::minecraft::download::{download_batch, download_file, DownloadTask, ProgressEvent};
+use crate::providers::{
+    BlockedMod, CatalogItem, ContentKind, ModpackInstallResult, ProjectDetails, ProviderKind,
+    SearchQuery,
+};
+use crate::{LauncherError, LauncherPaths, Result};
+use reqwest::{Client, RequestBuilder};
 use serde::Deserialize;
+use std::fs;
+use std::io::Read;
+use tokio::sync::mpsc::UnboundedSender;
 
-/// CurseForge Core API v1 search (requires user-configured `x-api-key`).
+fn cf_request(client: &Client, cfg: &LauncherConfig, path: &str, post: bool) -> Result<RequestBuilder> {
+    if let Some(proxy) = cfg.effective_cf_proxy_url() {
+        let url = format!("{proxy}{path}");
+        let req = if post { client.post(url) } else { client.get(url) };
+        return Ok(req.header("User-Agent", "RedLaunch/0.1.0"));
+    }
+    if let Some(key) = cfg.effective_cf_api_key() {
+        let url = format!("https://api.curseforge.com{path}");
+        let req = if post { client.post(url) } else { client.get(url) };
+        return Ok(req
+            .header("x-api-key", key)
+            .header("User-Agent", "RedLaunch/0.1.0"));
+    }
+    Err(LauncherError::Provider {
+        provider: "CurseForge".into(),
+        message: "CurseForge key is not bundled in this local dev build. Release builds from GitHub Actions inject REDLAUNCH_CF_API_KEY automatically (or set a key/proxy in Settings -> Advanced).".into(),
+    })
+}
+
+/// CurseForge Core API v1 search.
 pub async fn search_curseforge(
     client: &Client,
-    api_key: &str,
+    cfg: &LauncherConfig,
     q: &SearchQuery,
 ) -> Result<Vec<CatalogItem>> {
-    if api_key.trim().is_empty() {
-        return Err(LauncherError::Provider {
-            provider: "CurseForge".into(),
-            message: "CurseForge API key is not set. Add your API key in Settings to search CurseForge.".into(),
-        });
-    }
-
     let class_id = match q.kind {
         ContentKind::Mod => "6",
         ContentKind::Modpack => "4471",
+        ContentKind::ResourcePack => "12",
+        ContentKind::ShaderPack => "6552",
     };
 
     let mut params = vec![
@@ -26,14 +49,14 @@ pub async fn search_curseforge(
         ("classId", class_id.to_string()),
         ("searchFilter", q.query.clone()),
         ("pageSize", q.limit.max(1).min(50).to_string()),
+        ("sortField", "2".to_string()),
+        ("sortOrder", "desc".to_string()),
     ];
     if let Some(ver) = q.mc_version.as_deref().filter(|s| !s.is_empty()) {
         params.push(("gameVersion", ver.to_string()));
     }
 
-    let val: serde_json::Value = client
-        .get("https://api.curseforge.com/v1/mods/search")
-        .header("x-api-key", api_key.trim())
+    let val: serde_json::Value = cf_request(client, cfg, "/v1/mods/search", false)?
         .query(&params)
         .send()
         .await?
@@ -78,13 +101,349 @@ pub async fn search_curseforge(
     Ok(items)
 }
 
-/// FTB Modpacks API search (`api.modpacks.ch`).
-pub async fn search_ftb(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>> {
-    let term = if q.query.trim().is_empty() {
-        "a"
+pub async fn fetch_curseforge_details(
+    client: &Client,
+    cfg: &LauncherConfig,
+    project_id: &str,
+    is_modpack: bool,
+) -> Result<ProjectDetails> {
+    let val: serde_json::Value = cf_request(client, cfg, &format!("/v1/mods/{project_id}"), false)?
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let d = val.get("data").ok_or_else(|| LauncherError::Provider {
+        provider: "CurseForge".into(),
+        message: "Missing data in CurseForge response".into(),
+    })?;
+
+    let title = d.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let summary = d.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let downloads = d.get("downloadCount").and_then(|v| v.as_u64()).unwrap_or(0);
+    let thumbs = d.get("thumbsUpCount").and_then(|v| v.as_u64()).unwrap_or(0);
+    let author = d
+        .get("authors")
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .and_then(|a| a.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Unknown")
+        .to_string();
+    let webpage_url = d
+        .get("links")
+        .and_then(|l| l.get("websiteUrl"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://www.curseforge.com/minecraft")
+        .to_string();
+    let source_url = d
+        .get("links")
+        .and_then(|l| l.get("sourceUrl"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let categories = d
+        .get("categories")
+        .and_then(|c| c.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("name").and_then(|v| v.as_str()).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Ok(ProjectDetails {
+        provider: ProviderKind::CurseForge,
+        id: project_id.to_string(),
+        title,
+        author,
+        summary: summary.clone(),
+        body: summary,
+        downloads,
+        community_metric_label: format!("{thumbs} thumbs up"),
+        categories,
+        game_versions: Vec::new(),
+        loaders: Vec::new(),
+        webpage_url,
+        discord_url: None,
+        source_url,
+        is_modpack,
+    })
+}
+
+pub async fn install_curseforge_content(
+    client: &Client,
+    cfg: &LauncherConfig,
+    paths: &LauncherPaths,
+    instance: &InstanceConfig,
+    project_id: &str,
+    kind: ContentKind,
+) -> Result<String> {
+    let mut params = vec![("gameVersion", instance.mc_version.clone()), ("pageSize", "10".to_string())];
+    if kind == ContentKind::Mod {
+        let loader_type = match instance.loader {
+            ModLoaderKind::Forge => Some("1"),
+            ModLoaderKind::Fabric => Some("4"),
+            ModLoaderKind::Quilt => Some("5"),
+            ModLoaderKind::NeoForge => Some("6"),
+            _ => None,
+        };
+        if let Some(lt) = loader_type {
+            params.push(("modLoaderType", lt.to_string()));
+        }
+    }
+
+    let val: serde_json::Value =
+        cf_request(client, cfg, &format!("/v1/mods/{project_id}/files"), false)?
+            .query(&params)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+
+    let file = val
+        .get("data")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "CurseForge".into(),
+            message: format!(
+                "No compatible CurseForge {} found for MC {} ({})",
+                kind.label(),
+                instance.mc_version,
+                instance.loader.display_name()
+            ),
+        })?;
+
+    let fname = file.get("fileName").and_then(|v| v.as_str()).unwrap_or("content.zip").to_string();
+    let dl_url = file
+        .get("downloadUrl")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "CurseForge".into(),
+            message: format!(
+                "Author disabled 3rd-party downloads for '{fname}'. Open the project webpage to download it manually."
+            ),
+        })?;
+
+    let dest = paths
+        .instance_minecraft_dir(&instance.id)
+        .join(kind.target_subdir())
+        .join(&fname);
+    download_file(
+        client,
+        &DownloadTask {
+            url: dl_url.to_string(),
+            dest,
+            sha1: None,
+            label: fname.clone(),
+        },
+    )
+    .await?;
+
+    Ok(fname)
+}
+
+#[derive(Debug, Deserialize)]
+struct CfManifest {
+    name: String,
+    minecraft: CfManifestMc,
+    #[serde(default)]
+    overrides: Option<String>,
+    #[serde(default)]
+    files: Vec<CfManifestFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CfManifestMc {
+    version: String,
+    #[serde(rename = "modLoaders", default)]
+    mod_loaders: Vec<CfModLoader>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CfModLoader {
+    id: String,
+    #[serde(default)]
+    primary: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct CfManifestFile {
+    #[allow(dead_code)]
+    #[serde(rename = "projectID")]
+    project_id: u64,
+    #[serde(rename = "fileID")]
+    file_id: u64,
+}
+
+pub async fn install_curseforge_modpack(
+    client: &Client,
+    cfg: &LauncherConfig,
+    paths: &LauncherPaths,
+    project_id: &str,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+) -> Result<ModpackInstallResult> {
+    let val: serde_json::Value =
+        cf_request(client, cfg, &format!("/v1/mods/{project_id}/files"), false)?
+            .query(&[("pageSize", "5")])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+
+    let file = val
+        .get("data")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "CurseForge".into(),
+            message: "No CurseForge modpack files found".into(),
+        })?;
+
+    let dl_url = file
+        .get("downloadUrl")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "CurseForge".into(),
+            message: "Modpack download URL is blocked by author".into(),
+        })?;
+    let fname = file
+        .get("fileName")
+        .and_then(|v| v.as_str())
+        .unwrap_or("modpack.zip");
+
+    let tmp_zip = paths.meta.join(fname);
+    download_file(
+        client,
+        &DownloadTask {
+            url: dl_url.to_string(),
+            dest: tmp_zip.clone(),
+            sha1: None,
+            label: fname.to_string(),
+        },
+    )
+    .await?;
+
+    let archive_file = fs::File::open(&tmp_zip)?;
+    let mut archive = zip::ZipArchive::new(archive_file)?;
+    let mut manifest_str = String::new();
+    archive.by_name("manifest.json")?.read_to_string(&mut manifest_str)?;
+    let manifest: CfManifest = serde_json::from_str(&manifest_str)?;
+
+    let primary_loader = manifest
+        .minecraft
+        .mod_loaders
+        .iter()
+        .find(|l| l.primary)
+        .or_else(|| manifest.minecraft.mod_loaders.first());
+
+    let (loader, loader_ver) = if let Some(l) = primary_loader {
+        if let Some(v) = l.id.strip_prefix("neoforge-") {
+            (ModLoaderKind::NeoForge, Some(v.to_string()))
+        } else if let Some(v) = l.id.strip_prefix("forge-") {
+            (ModLoaderKind::Forge, Some(v.to_string()))
+        } else if let Some(v) = l.id.strip_prefix("fabric-") {
+            (ModLoaderKind::Fabric, Some(v.to_string()))
+        } else if let Some(v) = l.id.strip_prefix("quilt-") {
+            (ModLoaderKind::Quilt, Some(v.to_string()))
+        } else {
+            (ModLoaderKind::Vanilla, None)
+        }
     } else {
-        q.query.trim()
+        (ModLoaderKind::Vanilla, None)
     };
+
+    let inst_mgr = InstanceManager::new(paths.clone());
+    let mut inst = inst_mgr.create(
+        manifest.name.clone(),
+        "CurseForge".to_string(),
+        manifest.minecraft.version.clone(),
+        loader,
+        loader_ver,
+    )?;
+    inst.source_provider = Some("curseforge".to_string());
+    inst.source_project_id = Some(project_id.to_string());
+    inst_mgr.save(&inst)?;
+
+    let mc_dir = paths.instance_minecraft_dir(&inst.id);
+    let mods_dir = mc_dir.join("mods");
+    fs::create_dir_all(&mods_dir)?;
+
+    // Batch resolve file metadata via POST /v1/mods/files
+    let file_ids: Vec<u64> = manifest.files.iter().map(|f| f.file_id).collect();
+    let mut tasks = Vec::new();
+    let mut blocked_mods = Vec::new();
+
+    for chunk in file_ids.chunks(50) {
+        let resp: serde_json::Value = cf_request(client, cfg, "/v1/mods/files", true)?
+            .json(&serde_json::json!({ "fileIds": chunk }))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+
+        if let Some(arr) = resp.get("data").and_then(|v| v.as_array()) {
+            for item in arr {
+                let mod_id = item.get("modId").and_then(|v| v.as_u64()).unwrap_or(0);
+                let fid = item.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                let fname = item
+                    .get("fileName")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("mod.jar")
+                    .to_string();
+                if let Some(url) = item.get("downloadUrl").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                    tasks.push(DownloadTask {
+                        url: url.to_string(),
+                        dest: mods_dir.join(&fname),
+                        sha1: None,
+                        label: fname,
+                    });
+                } else {
+                    blocked_mods.push(BlockedMod {
+                        name: fname,
+                        url: format!("https://www.curseforge.com/minecraft/mc-mods/{mod_id}/files/{fid}"),
+                    });
+                }
+            }
+        }
+    }
+
+    download_batch(client, tasks, cfg.max_concurrent_downloads, "CurseForge Pack", progress_tx).await?;
+
+    // Extract overrides/
+    let ov_prefix = format!("{}/", manifest.overrides.as_deref().unwrap_or("overrides").trim_end_matches('/'));
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i)?;
+        let raw_name = entry.name().to_string();
+        if let Some(rel) = raw_name.strip_prefix(&ov_prefix) {
+            if rel.is_empty() || entry.is_dir() {
+                continue;
+            }
+            let out_path = mc_dir.join(rel);
+            if let Some(p) = out_path.parent() {
+                fs::create_dir_all(p)?;
+            }
+            let mut out = fs::File::create(out_path)?;
+            std::io::copy(&mut entry, &mut out)?;
+        }
+    }
+
+    let _ = fs::remove_file(tmp_zip);
+    Ok(ModpackInstallResult {
+        instance: inst,
+        blocked_mods,
+    })
+}
+
+// ===== FTB (api.modpacks.ch) =====
+
+pub async fn search_ftb(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>> {
+    let term = if q.query.trim().is_empty() { "a" } else { q.query.trim() };
     let url = format!(
         "https://api.modpacks.ch/public/modpack/search/{}?term={}",
         q.limit.max(1).min(20),
@@ -92,7 +451,7 @@ pub async fn search_ftb(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogI
     );
     let val: serde_json::Value = client
         .get(&url)
-        .header("User-Agent", "MinecraftRustLauncher/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.0")
         .send()
         .await?
         .error_for_status()?
@@ -101,11 +460,11 @@ pub async fn search_ftb(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogI
 
     let mut out = Vec::new();
     if let Some(packs) = val.get("packs").and_then(|v| v.as_array()) {
-        for pid in packs.iter().take(10) {
+        for pid in packs.iter().take(12) {
             if let Some(id_num) = pid.as_u64() {
                 if let Ok(resp) = client
                     .get(format!("https://api.modpacks.ch/public/modpack/{id_num}"))
-                    .header("User-Agent", "MinecraftRustLauncher/0.1.0")
+                    .header("User-Agent", "RedLaunch/0.1.0")
                     .send()
                     .await
                 {
@@ -132,8 +491,154 @@ pub async fn search_ftb(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogI
     Ok(out)
 }
 
+pub async fn fetch_ftb_details(client: &Client, project_id: &str) -> Result<ProjectDetails> {
+    let pack: serde_json::Value = client
+        .get(format!("https://api.modpacks.ch/public/modpack/{project_id}"))
+        .header("User-Agent", "RedLaunch/0.1.0")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let title = pack.get("name").and_then(|v| v.as_str()).unwrap_or("FTB Pack").to_string();
+    let summary = pack.get("synopsis").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let body = pack.get("description").and_then(|v| v.as_str()).unwrap_or(&summary).to_string();
+    let installs = pack.get("installs").and_then(|v| v.as_u64()).unwrap_or(0);
+    let plays = pack.get("plays").and_then(|v| v.as_u64()).unwrap_or(0);
+    let tags = pack
+        .get("tags")
+        .and_then(|t| t.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("name").and_then(|v| v.as_str()).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Ok(ProjectDetails {
+        provider: ProviderKind::Ftb,
+        id: project_id.to_string(),
+        title,
+        author: "Feed The Beast".to_string(),
+        summary,
+        body,
+        downloads: installs,
+        community_metric_label: format!("{plays} plays"),
+        categories: tags,
+        game_versions: Vec::new(),
+        loaders: Vec::new(),
+        webpage_url: format!("https://www.feed-the-beast.com/modpacks/{project_id}"),
+        discord_url: None,
+        source_url: None,
+        is_modpack: true,
+    })
+}
+
+pub async fn install_ftb_modpack(
+    client: &Client,
+    paths: &LauncherPaths,
+    project_id: &str,
+    concurrency: usize,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+) -> Result<InstanceConfig> {
+    let pack: serde_json::Value = client
+        .get(format!("https://api.modpacks.ch/public/modpack/{project_id}"))
+        .header("User-Agent", "RedLaunch/0.1.0")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let pack_name = pack.get("name").and_then(|v| v.as_str()).unwrap_or("FTB Pack").to_string();
+    let latest_ver_id = pack
+        .get("versions")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.last())
+        .and_then(|v| v.get("id"))
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "FTB".into(),
+            message: "No downloadable version found for this FTB pack".into(),
+        })?;
+
+    let ver: serde_json::Value = client
+        .get(format!("https://api.modpacks.ch/public/modpack/{project_id}/{latest_ver_id}"))
+        .header("User-Agent", "RedLaunch/0.1.0")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let mut mc_version = "1.21.1".to_string();
+    let mut loader = ModLoaderKind::Vanilla;
+    let mut loader_ver: Option<String> = None;
+
+    if let Some(targets) = ver.get("targets").and_then(|v| v.as_array()) {
+        for t in targets {
+            let tname = t.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let tver = t.get("version").and_then(|v| v.as_str()).unwrap_or("");
+            match tname {
+                "minecraft" => mc_version = tver.to_string(),
+                "fabric" => {
+                    loader = ModLoaderKind::Fabric;
+                    loader_ver = Some(tver.to_string());
+                }
+                "quilt" => {
+                    loader = ModLoaderKind::Quilt;
+                    loader_ver = Some(tver.to_string());
+                }
+                "neoforge" => {
+                    loader = ModLoaderKind::NeoForge;
+                    loader_ver = Some(tver.to_string());
+                }
+                "forge" => {
+                    loader = ModLoaderKind::Forge;
+                    loader_ver = Some(tver.to_string());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let inst_mgr = InstanceManager::new(paths.clone());
+    let mut inst = inst_mgr.create(pack_name, "FTB".to_string(), mc_version, loader, loader_ver)?;
+    inst.source_provider = Some("ftb".to_string());
+    inst.source_project_id = Some(project_id.to_string());
+    inst_mgr.save(&inst)?;
+
+    let mc_dir = paths.instance_minecraft_dir(&inst.id);
+    let mut tasks = Vec::new();
+    if let Some(files) = ver.get("files").and_then(|v| v.as_array()) {
+        for f in files {
+            let url = f.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            let rel_path = f.get("path").and_then(|v| v.as_str()).unwrap_or("").trim_start_matches("./");
+            let name = f.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let sha1 = f.get("sha1").and_then(|v| v.as_str()).map(str::to_string);
+            if url.is_empty() || name.is_empty() {
+                continue;
+            }
+            let dest = mc_dir.join(rel_path).join(name);
+            tasks.push(DownloadTask {
+                url: url.to_string(),
+                dest,
+                sha1,
+                label: name.to_string(),
+            });
+        }
+    }
+
+    download_batch(client, tasks, concurrency, "FTB Pack", progress_tx).await?;
+    Ok(inst)
+}
+
+// ===== ATLauncher =====
+
 #[derive(Debug, Deserialize)]
 struct AtlPack {
+    #[allow(dead_code)]
     id: u64,
     name: String,
     #[serde(rename = "safeName", default)]
@@ -142,20 +647,31 @@ struct AtlPack {
     description: String,
     #[serde(rename = "type", default)]
     pack_type: String,
+    #[serde(default)]
+    versions: Vec<AtlVersion>,
 }
 
-/// ATLauncher public packs manifest search.
-pub async fn search_atlauncher(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>> {
+#[derive(Debug, Deserialize)]
+struct AtlVersion {
+    version: String,
+    minecraft: String,
+}
+
+async fn fetch_atl_catalog(client: &Client) -> Result<Vec<AtlPack>> {
     let url = "https://download.nodecdn.net/containers/atl/launcher/json/packsnew.json";
     let packs: Vec<AtlPack> = client
         .get(url)
-        .header("User-Agent", "MinecraftRustLauncher/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.0")
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
+    Ok(packs)
+}
 
+pub async fn search_atlauncher(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>> {
+    let packs = fetch_atl_catalog(client).await?;
     let needle = q.query.trim().to_ascii_lowercase();
     Ok(packs
         .into_iter()
@@ -168,7 +684,7 @@ pub async fn search_atlauncher(client: &Client, q: &SearchQuery) -> Result<Vec<C
         .take(q.limit.max(1).min(50))
         .map(|p| CatalogItem {
             provider: ProviderKind::AtLauncher,
-            id: p.id.to_string(),
+            id: p.safe_name.clone(),
             slug: p.safe_name,
             title: p.name,
             description: p.description,
@@ -180,20 +696,138 @@ pub async fn search_atlauncher(client: &Client, q: &SearchQuery) -> Result<Vec<C
         .collect())
 }
 
-/// Technic Platform API search.
+pub async fn fetch_atlauncher_details(client: &Client, safe_name: &str) -> Result<ProjectDetails> {
+    let packs = fetch_atl_catalog(client).await?;
+    let p = packs
+        .into_iter()
+        .find(|p| p.safe_name == safe_name)
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "ATLauncher".into(),
+            message: format!("ATLauncher pack '{safe_name}' not found"),
+        })?;
+
+    let vers: Vec<String> = p.versions.iter().take(6).map(|v| v.minecraft.clone()).collect();
+    Ok(ProjectDetails {
+        provider: ProviderKind::AtLauncher,
+        id: p.safe_name.clone(),
+        title: p.name,
+        author: "ATLauncher Community".to_string(),
+        summary: p.description.clone(),
+        body: p.description,
+        downloads: 0,
+        community_metric_label: format!("{} versions", p.versions.len()),
+        categories: vec!["ATLauncher".to_string()],
+        game_versions: vers,
+        loaders: Vec::new(),
+        webpage_url: format!("https://atlauncher.com/pack/{}", p.safe_name),
+        discord_url: None,
+        source_url: None,
+        is_modpack: true,
+    })
+}
+
+pub async fn install_atlauncher_modpack(
+    client: &Client,
+    paths: &LauncherPaths,
+    safe_name: &str,
+    concurrency: usize,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+) -> Result<InstanceConfig> {
+    let packs = fetch_atl_catalog(client).await?;
+    let p = packs
+        .into_iter()
+        .find(|p| p.safe_name == safe_name)
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "ATLauncher".into(),
+            message: format!("ATLauncher pack '{safe_name}' not found"),
+        })?;
+    let latest = p.versions.first().ok_or_else(|| LauncherError::Provider {
+        provider: "ATLauncher".into(),
+        message: "No published versions for this ATLauncher pack".into(),
+    })?;
+
+    let cfg_url = format!(
+        "https://download.nodecdn.net/containers/atl/packs/{}/versions/{}/Configs.json",
+        p.safe_name,
+        urlencoding::encode(&latest.version)
+    );
+    let cfg_json: serde_json::Value = client
+        .get(&cfg_url)
+        .header("User-Agent", "RedLaunch/0.1.0")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let loader_type = cfg_json
+        .get("loader")
+        .and_then(|l| l.get("type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("vanilla");
+    let loader = ModLoaderKind::from_label(loader_type);
+    let loader_ver = cfg_json
+        .get("loader")
+        .and_then(|l| l.get("metadata"))
+        .and_then(|m| m.get("version"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+
+    let inst_mgr = InstanceManager::new(paths.clone());
+    let mut inst = inst_mgr.create(
+        p.name.clone(),
+        "ATLauncher".to_string(),
+        latest.minecraft.clone(),
+        loader,
+        loader_ver,
+    )?;
+    inst.source_provider = Some("atlauncher".to_string());
+    inst.source_project_id = Some(p.safe_name.clone());
+    inst_mgr.save(&inst)?;
+
+    let mods_dir = paths.instance_minecraft_dir(&inst.id).join("mods");
+    fs::create_dir_all(&mods_dir)?;
+
+    let mut tasks = Vec::new();
+    if let Some(mods) = cfg_json.get("mods").and_then(|v| v.as_array()) {
+        for m in mods {
+            let dl_type = m.get("download").and_then(|v| v.as_str()).unwrap_or("");
+            let url = m.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            let file = m.get("file").and_then(|v| v.as_str()).unwrap_or("");
+            if file.is_empty() || url.is_empty() {
+                continue;
+            }
+            let full_url = if dl_type == "server" {
+                format!("https://download.nodecdn.net/containers/atl/{url}")
+            } else if dl_type == "direct" && url.starts_with("http") {
+                url.to_string()
+            } else {
+                continue;
+            };
+            tasks.push(DownloadTask {
+                url: full_url,
+                dest: mods_dir.join(file),
+                sha1: None,
+                label: file.to_string(),
+            });
+        }
+    }
+
+    download_batch(client, tasks, concurrency, "ATLauncher Pack", progress_tx).await?;
+    Ok(inst)
+}
+
+// ===== Technic =====
+
 pub async fn search_technic(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>> {
-    let term = if q.query.trim().is_empty() {
-        "tekkit"
-    } else {
-        q.query.trim()
-    };
+    let term = if q.query.trim().is_empty() { "tekkit" } else { q.query.trim() };
     let url = format!(
         "https://api.technicpack.net/search?build=launcher&q={}",
         urlencoding::encode(term)
     );
     let val: serde_json::Value = client
         .get(&url)
-        .header("User-Agent", "MinecraftRustLauncher/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.0")
         .send()
         .await?
         .error_for_status()?
@@ -220,4 +854,117 @@ pub async fn search_technic(client: &Client, q: &SearchQuery) -> Result<Vec<Cata
         }
     }
     Ok(out)
+}
+
+pub async fn fetch_technic_details(client: &Client, slug: &str) -> Result<ProjectDetails> {
+    let url = format!("https://api.technicpack.net/modpack/{slug}?build=launcher");
+    let v: serde_json::Value = client
+        .get(&url)
+        .header("User-Agent", "RedLaunch/0.1.0")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let title = v.get("displayName").and_then(|x| x.as_str()).unwrap_or(slug).to_string();
+    let author = v.get("user").and_then(|x| x.as_str()).unwrap_or("Technic").to_string();
+    let desc = v.get("description").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let installs = v.get("installs").and_then(|x| x.as_u64()).unwrap_or(0);
+    let ratings = v.get("ratings").and_then(|x| x.as_u64()).unwrap_or(0);
+    let runs = v.get("runs").and_then(|x| x.as_u64()).unwrap_or(0);
+    let mc = v.get("minecraft").and_then(|x| x.as_str()).unwrap_or("").to_string();
+
+    Ok(ProjectDetails {
+        provider: ProviderKind::Technic,
+        id: slug.to_string(),
+        title,
+        author,
+        summary: desc.clone(),
+        body: desc,
+        downloads: installs,
+        community_metric_label: format!("{ratings} likes • {runs} runs"),
+        categories: vec!["Technic".to_string()],
+        game_versions: if mc.is_empty() { Vec::new() } else { vec![mc] },
+        loaders: Vec::new(),
+        webpage_url: format!("https://www.technicpack.net/modpack/{slug}"),
+        discord_url: None,
+        source_url: None,
+        is_modpack: true,
+    })
+}
+
+pub async fn install_technic_modpack(
+    client: &Client,
+    paths: &LauncherPaths,
+    slug: &str,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+) -> Result<InstanceConfig> {
+    let url = format!("https://api.technicpack.net/modpack/{slug}?build=launcher");
+    let v: serde_json::Value = client
+        .get(&url)
+        .header("User-Agent", "RedLaunch/0.1.0")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let title = v.get("displayName").and_then(|x| x.as_str()).unwrap_or(slug).to_string();
+    let mc = v.get("minecraft").and_then(|x| x.as_str()).unwrap_or("1.12.2").to_string();
+    let zip_url = v
+        .get("url")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| LauncherError::Provider {
+            provider: "Technic".into(),
+            message: "This Technic pack uses Solder (multi-zip) format — Solder installer coming next; single-zip Technic packs install directly now.".into(),
+        })?;
+
+    if let Some(tx) = progress_tx {
+        let _ = tx.send(ProgressEvent {
+            stage: "Technic Pack".into(),
+            current: 0,
+            total: 1,
+            message: format!("Downloading {title}..."),
+        });
+    }
+
+    let tmp_zip = paths.meta.join(format!("technic_{slug}.zip"));
+    download_file(
+        client,
+        &DownloadTask {
+            url: zip_url.to_string(),
+            dest: tmp_zip.clone(),
+            sha1: None,
+            label: title.clone(),
+        },
+    )
+    .await?;
+
+    let inst_mgr = InstanceManager::new(paths.clone());
+    let mut inst = inst_mgr.create(title, "Technic".to_string(), mc, ModLoaderKind::Forge, None)?;
+    inst.source_provider = Some("technic".to_string());
+    inst.source_project_id = Some(slug.to_string());
+    inst_mgr.save(&inst)?;
+
+    let mc_dir = paths.instance_minecraft_dir(&inst.id);
+    let archive_file = fs::File::open(&tmp_zip)?;
+    let mut archive = zip::ZipArchive::new(archive_file)?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i)?;
+        let name = entry.name().to_string();
+        if entry.is_dir() || name.contains("..") {
+            continue;
+        }
+        let out_path = mc_dir.join(&name);
+        if let Some(p) = out_path.parent() {
+            fs::create_dir_all(p)?;
+        }
+        let mut out = fs::File::create(out_path)?;
+        std::io::copy(&mut entry, &mut out)?;
+    }
+
+    let _ = fs::remove_file(tmp_zip);
+    Ok(inst)
 }

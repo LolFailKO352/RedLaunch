@@ -68,10 +68,39 @@ pub struct InstanceConfig {
     pub source_project_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContentFolder {
+    Mods,
+    ResourcePacks,
+    ShaderPacks,
+    Worlds,
+}
+
+impl ContentFolder {
+    pub fn subdir_name(&self) -> &'static str {
+        match self {
+            Self::Mods => "mods",
+            Self::ResourcePacks => "resourcepacks",
+            Self::ShaderPacks => "shaderpacks",
+            Self::Worlds => "saves",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Self {
+        match label.trim().to_ascii_lowercase().as_str() {
+            "resource packs" | "resourcepacks" | "resourcepack" => Self::ResourcePacks,
+            "shader packs" | "shaderpacks" | "shaders" | "shader" => Self::ShaderPacks,
+            "worlds" | "saves" => Self::Worlds,
+            _ => Self::Mods,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct InstalledMod {
     pub file_name: String,
     pub path: PathBuf,
     pub enabled: bool,
+    pub is_dir: bool,
     pub size_bytes: u64,
 }

@@ -1,6 +1,6 @@
 use crate::instances::{InstanceConfig, InstanceManager, ModLoaderKind};
 use crate::minecraft::download::{download_batch, download_file, DownloadTask, ProgressEvent};
-use crate::providers::{CatalogItem, ContentKind, ProviderKind, SearchQuery};
+use crate::providers::{CatalogItem, ContentKind, ProjectDetails, ProviderKind, SearchQuery};
 use crate::{LauncherError, LauncherPaths, Result};
 use reqwest::Client;
 use serde::Deserialize;
@@ -25,6 +25,27 @@ struct SearchHit {
     author: String,
     downloads: u64,
     icon_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProjectDetailJson {
+    id: String,
+    slug: String,
+    title: String,
+    description: String,
+    #[serde(default)]
+    body: String,
+    downloads: u64,
+    #[serde(default)]
+    followers: u64,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+    discord_url: Option<String>,
+    source_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +82,8 @@ pub async fn search(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>
     let project_type = match q.kind {
         ContentKind::Mod => "mod",
         ContentKind::Modpack => "modpack",
+        ContentKind::ResourcePack => "resourcepack",
+        ContentKind::ShaderPack => "shader",
     };
 
     let mut facets = vec![format!("[\"project_type:{project_type}\"]")];
@@ -81,7 +104,7 @@ pub async fn search(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>
             ("facets", facets_json.as_str()),
             ("limit", &q.limit.max(1).min(50).to_string()),
         ])
-        .header("User-Agent", "MinecraftRustLauncher/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.0")
         .send()
         .await?
         .error_for_status()?
@@ -105,38 +128,95 @@ pub async fn search(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>
         .collect())
 }
 
-/// Downloads the latest compatible Modrinth mod file directly into an instance's `mods/` folder.
-pub async fn install_mod(
+pub async fn fetch_details(
     client: &Client,
-    paths: &LauncherPaths,
-    instance: &InstanceConfig,
     project_id: &str,
-) -> Result<String> {
-    let mut query_params: Vec<(&str, String)> = Vec::new();
-    query_params.push(("game_versions", format!("[\"{}\"]", instance.mc_version)));
-    if let Some(slug) = instance.loader.modrinth_slug() {
-        query_params.push(("loaders", format!("[\"{slug}\"]")));
-    }
-
-    let versions: Vec<ProjectVersion> = client
-        .get(format!("{MODRINTH_API}/project/{project_id}/version"))
-        .query(&query_params)
-        .header("User-Agent", "MinecraftRustLauncher/0.1.0")
+    is_modpack: bool,
+) -> Result<ProjectDetails> {
+    let p: ProjectDetailJson = client
+        .get(format!("{MODRINTH_API}/project/{project_id}"))
+        .header("User-Agent", "RedLaunch/0.1.0")
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
 
-    let ver = versions.first().ok_or_else(|| {
-        LauncherError::Provider {
-            provider: "Modrinth".into(),
-            message: format!(
-                "No compatible version found for MC {} ({})",
-                instance.mc_version,
-                instance.loader.display_name()
-            ),
+    let kind_seg = if is_modpack { "modpack" } else { "mod" };
+    let recent_versions: Vec<String> = p.game_versions.into_iter().rev().take(8).collect();
+    let clean_body = p
+        .body
+        .lines()
+        .filter(|l| !l.trim().starts_with("!["))
+        .take(40)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    Ok(ProjectDetails {
+        provider: ProviderKind::Modrinth,
+        id: p.id,
+        title: p.title,
+        author: "Modrinth Community".to_string(),
+        summary: p.description,
+        body: clean_body,
+        downloads: p.downloads,
+        community_metric_label: format!("{} followers", p.followers),
+        categories: p.categories,
+        game_versions: recent_versions,
+        loaders: p.loaders,
+        webpage_url: format!("https://modrinth.com/{kind_seg}/{}", p.slug),
+        discord_url: p.discord_url,
+        source_url: p.source_url,
+        is_modpack,
+    })
+}
+
+/// Downloads the latest compatible Modrinth mod, resource pack, or shader pack directly into an instance.
+pub async fn install_content(
+    client: &Client,
+    paths: &LauncherPaths,
+    instance: &InstanceConfig,
+    project_id: &str,
+    kind: ContentKind,
+) -> Result<String> {
+    let mut query_params: Vec<(&str, String)> = Vec::new();
+    if kind == ContentKind::Mod {
+        query_params.push(("game_versions", format!("[\"{}\"]", instance.mc_version)));
+        if let Some(slug) = instance.loader.modrinth_slug() {
+            query_params.push(("loaders", format!("[\"{slug}\"]")));
         }
+    }
+
+    let mut versions: Vec<ProjectVersion> = client
+        .get(format!("{MODRINTH_API}/project/{project_id}/version"))
+        .query(&query_params)
+        .header("User-Agent", "RedLaunch/0.1.0")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    // For resource packs / shaders, prefer versions matching the instance MC version if available
+    if versions.is_empty() && kind != ContentKind::Mod {
+        versions = client
+            .get(format!("{MODRINTH_API}/project/{project_id}/version"))
+            .header("User-Agent", "RedLaunch/0.1.0")
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+    }
+
+    let ver = versions.first().ok_or_else(|| LauncherError::Provider {
+        provider: "Modrinth".into(),
+        message: format!(
+            "No compatible {} found for MC {} ({})",
+            kind.label(),
+            instance.mc_version,
+            instance.loader.display_name()
+        ),
     })?;
 
     let file = ver
@@ -149,9 +229,10 @@ pub async fn install_mod(
             message: format!("Version {} ({}) has no downloadable file", ver.name, ver.id),
         })?;
 
+    let subdir = kind.target_subdir();
     let dest = paths
         .instance_minecraft_dir(&instance.id)
-        .join("mods")
+        .join(subdir)
         .join(&file.filename);
     download_file(
         client,
@@ -178,7 +259,7 @@ pub async fn install_modpack(
 ) -> Result<InstanceConfig> {
     let versions: Vec<ProjectVersion> = client
         .get(format!("{MODRINTH_API}/project/{project_id}/version"))
-        .header("User-Agent", "MinecraftRustLauncher/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.0")
         .send()
         .await?
         .error_for_status()?
@@ -212,7 +293,31 @@ pub async fn install_modpack(
     )
     .await?;
 
-    let archive_file = fs::File::open(&tmp_pack)?;
+    let inst = install_local_mrpack(
+        client,
+        paths,
+        &tmp_pack,
+        custom_name,
+        Some(project_id.to_string()),
+        concurrency,
+        progress_tx,
+    )
+    .await?;
+
+    let _ = fs::remove_file(tmp_pack);
+    Ok(inst)
+}
+
+pub async fn install_local_mrpack(
+    client: &Client,
+    paths: &LauncherPaths,
+    mrpack_path: &std::path::Path,
+    custom_name: Option<String>,
+    project_id: Option<String>,
+    concurrency: usize,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+) -> Result<InstanceConfig> {
+    let archive_file = fs::File::open(mrpack_path)?;
     let mut archive = zip::ZipArchive::new(archive_file)?;
     let mut index_str = String::new();
     archive
@@ -242,12 +347,11 @@ pub async fn install_modpack(
     let name = custom_name.unwrap_or_else(|| index.name.clone());
     let mut inst = inst_mgr.create(name, "Modpacks".to_string(), mc_version, loader, loader_version)?;
     inst.source_provider = Some("modrinth".to_string());
-    inst.source_project_id = Some(project_id.to_string());
+    inst.source_project_id = project_id;
     inst_mgr.save(&inst)?;
 
     let mc_dir = paths.instance_minecraft_dir(&inst.id);
 
-    // Download all referenced modpack files in parallel
     let mut tasks = Vec::new();
     for f in index.files {
         if let Some(url) = f.downloads.first() {
@@ -262,7 +366,6 @@ pub async fn install_modpack(
     }
     download_batch(client, tasks, concurrency, "Modpack", progress_tx).await?;
 
-    // Extract overrides/ and client-overrides/
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
         let raw_name = entry.name().to_string();
@@ -284,6 +387,5 @@ pub async fn install_modpack(
         std::io::copy(&mut entry, &mut out)?;
     }
 
-    let _ = fs::remove_file(tmp_pack);
     Ok(inst)
 }

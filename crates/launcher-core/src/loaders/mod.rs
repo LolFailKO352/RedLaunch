@@ -1,8 +1,11 @@
+pub mod forge;
+
 use crate::instances::{InstanceConfig, ModLoaderKind};
 use crate::minecraft::version::{Library, VersionMeta};
 use crate::{LauncherError, LauncherPaths, Result};
 use reqwest::Client;
 use serde::Deserialize;
+use std::path::Path;
 use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Debug, Clone)]
@@ -133,8 +136,10 @@ pub async fn fetch_loader_versions(
 /// Applies the mod loader's profile overlay (mainClass, libraries, JVM/game args) onto the base Vanilla `VersionMeta`.
 pub async fn apply_loader_profile(
     client: &Client,
-    _paths: &LauncherPaths,
+    paths: &LauncherPaths,
     instance: &InstanceConfig,
+    java_bin: &Path,
+    client_jar: &Path,
     meta: &mut VersionMeta,
     log_tx: &UnboundedSender<String>,
 ) -> Result<()> {
@@ -196,11 +201,38 @@ pub async fn apply_loader_profile(
             }
             Ok(())
         }
-        ModLoaderKind::Forge | ModLoaderKind::NeoForge | ModLoaderKind::LiteLoader => {
-            Err(LauncherError::Loader(format!(
-                "{} installer processor execution is scheduled for Phase 2. Vanilla, Fabric, and Quilt launch fully in Phase 1!",
-                instance.loader.display_name()
-            )))
+        ModLoaderKind::Forge | ModLoaderKind::NeoForge => {
+            let loader_ver = match instance.loader_version.as_deref().filter(|s| !s.is_empty()) {
+                Some(v) => v.to_string(),
+                None => {
+                    let versions = fetch_loader_versions(client, instance.loader, &instance.mc_version).await?;
+                    versions
+                        .into_iter()
+                        .next()
+                        .map(|v| v.version)
+                        .ok_or_else(|| {
+                            LauncherError::Loader(format!(
+                                "No {} version found for Minecraft {}",
+                                instance.loader.display_name(),
+                                instance.mc_version
+                            ))
+                        })?
+                }
+            };
+            forge::apply_forge_or_neoforge(
+                client,
+                paths,
+                instance,
+                &loader_ver,
+                java_bin,
+                client_jar,
+                meta,
+                log_tx,
+            )
+            .await
         }
+        ModLoaderKind::LiteLoader => Err(LauncherError::Loader(
+            "LiteLoader is legacy (MC <= 1.12.2) and planned for a future patch.".into(),
+        )),
     }
 }
