@@ -19,7 +19,7 @@ pkgbase = redlaunch-bin
 	source = RedLaunch-v0.1.1-linux-x86_64-portable.tar.gz::https://github.com/LolFailKO352/RedLaunch/releases/download/v0.1.1/RedLaunch-v0.1.1-linux-x86_64-portable.tar.gz
 	source = redlaunch-0.1.1.desktop::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.1/packaging/linux/redlaunch.desktop
 	source = redlaunch-0.1.1.svg::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.1/crates/launcher-ui/ui/icons/logo.svg
-	sha256sums = 8a6bff0d7fb0d4a8eb24865e1229ae9ad201916703a882453b879e0685cc02c4
+	sha256sums = 4cde4e8e2e08a97358fede3841aeef38c31ccbafb5cd06b684e8878f387059c8
 	sha256sums = d8a7068b1cf8ebbd50c332833ad9ab8f088e09013995e16ee650a157ba68953e
 	sha256sums = de876e53e99b4b7aa2d0c1d5ed9c8e203f7807590c0ca860527caa64e57c3357
 
