@@ -579,6 +579,18 @@ export component MainWindow inherits Window {
     in-out property <string> cfg-cf-api-key: "";
     in-out property <string> cfg-cf-proxy-url: "";
 
+    // Updater state
+    in-out property <string> app-version: "0.1.1";
+    in-out property <bool> cfg-auto-check-updates: true;
+    in-out property <bool> update-checking: false;
+    in-out property <bool> update-downloading: false;
+    in-out property <bool> update-available: false;
+    in-out property <string> update-latest-version: "";
+    in-out property <string> update-status-text: "Click 'Check for Updates' to check GitHub Releases.";
+    in-out property <string> update-notes: "";
+    in-out property <string> update-asset-label: "";
+    in-out property <string> update-release-url: "https://github.com/LolFailKO352/RedLaunch/releases";
+
     // Callbacks
     callback refresh-instances();
     callback filter-instances(string);
@@ -616,6 +628,9 @@ export component MainWindow inherits Window {
     callback select-detected-java(string);
     callback save-settings(string, int, int, string, string, string, string);
     callback save-appearance(string, string, bool, string, string, bool, bool, bool);
+    callback check-for-updates();
+    callback download-and-install-update();
+    callback toggle-auto-updates(bool);
     callback open-data-folder();
 
     pure function loader-color(loader: string) -> color {
@@ -2174,6 +2189,122 @@ export component MainWindow inherits Window {
                             Text { text: "Make RedLaunch feel like home — theme & layout changes apply live and save automatically."; color: Theme.text-muted; font-size: 12px; wrap: word-wrap; }
                         }
 
+                        // === UPDATER CARD ===
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: root.update-available ? Theme.card-selected : Theme.card-bg;
+                            border-width: root.update-available ? 2px : 1px;
+                            border-color: root.update-available ? #10b981 : Theme.border;
+
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: space-between;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        spacing: 2px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            Text { text: "RedLaunch Updater"; color: Theme.text-primary; font-size: 16px; font-weight: 800; vertical-alignment: center; }
+                                            Rectangle {
+                                                height: 20px;
+                                                border-radius: 10px;
+                                                background: Theme.tile-bg;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 8px;
+                                                    Text { text: "v" + root.app-version; color: Theme.text-muted; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                                }
+                                            }
+                                            if root.update-available: Rectangle {
+                                                height: 20px;
+                                                border-radius: 10px;
+                                                background: #064e3b;
+                                                border-width: 1px;
+                                                border-color: #10b981;
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 8px;
+                                                    Text { text: "New: v" + root.update-latest-version; color: #34d399; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                                }
+                                            }
+                                        }
+                                        Text { text: root.update-status-text; color: Theme.text-muted; font-size: 12px; wrap: word-wrap; }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: center;
+                                        ActionButton {
+                                            label: root.update-checking ? "Checking..." : "Check for Updates";
+                                            btn-icon: @image-url("icons/refresh.svg");
+                                            has-icon: true;
+                                            width: 158px;
+                                            height: 34px;
+                                            enabled: !root.update-checking && !root.update-downloading;
+                                            clicked => { root.check-for-updates(); }
+                                        }
+                                    }
+                                }
+
+                                if root.update-available: VerticalLayout {
+                                    spacing: 8px;
+
+                                    if root.update-notes != "": Rectangle {
+                                        border-radius: Theme.btn-radius;
+                                        background: Theme.tile-bg;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        VerticalLayout {
+                                            padding: 10px;
+                                            spacing: 4px;
+                                            Text { text: "What's new in v" + root.update-latest-version; color: Theme.text-primary; font-size: 12px; font-weight: 700; }
+                                            Text { text: root.update-notes; color: Theme.text-secondary; font-size: 11px; wrap: word-wrap; }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        ActionButton {
+                                            label: root.update-downloading ? "Downloading..." : ("Download & Install (" + root.update-asset-label + ")");
+                                            btn-icon: @image-url("icons/download.svg");
+                                            has-icon: true;
+                                            bg: #10b981;
+                                            bg-hover: #34d399;
+                                            fg: #052e16;
+                                            border: #10b981;
+                                            horizontal-stretch: 1;
+                                            height: 36px;
+                                            enabled: !root.update-downloading && root.update-asset-label != "";
+                                            clicked => { root.download-and-install-update(); }
+                                        }
+                                        ActionButton {
+                                            label: "GitHub Release";
+                                            btn-icon: @image-url("icons/external.svg");
+                                            has-icon: true;
+                                            width: 142px;
+                                            height: 36px;
+                                            clicked => { root.open-url(root.update-release-url); }
+                                        }
+                                    }
+                                }
+
+                                CheckBox {
+                                    text: "Automatically check for RedLaunch updates on startup";
+                                    checked <=> root.cfg-auto-check-updates;
+                                    toggled => { root.toggle-auto-updates(root.cfg-auto-check-updates); }
+                                }
+                            }
+                        }
+
                         // === APPEARANCE & THEMES CARD ===
                         Rectangle {
                             border-radius: Theme.radius;
@@ -2645,6 +2776,36 @@ export component MainWindow inherits Window {
                         width: root.is-compact ? 140px : 240px;
                         height: 10px;
                         progress: root.progress-value;
+                    }
+                }
+
+                // Update Available Pill (visible on any tab when a new version exists!)
+                if !root.progress-visible && root.update-available: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 20px;
+                        border-radius: 10px;
+                        background: #064e3b;
+                        border-width: 1px;
+                        border-color: #10b981;
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.active-tab = 4; }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 5px;
+                            Text {
+                                text: "Update v" + root.update-latest-version;
+                                color: #34d399;
+                                font-size: 11px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
                 }
 

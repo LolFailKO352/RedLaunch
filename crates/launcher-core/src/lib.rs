@@ -8,6 +8,7 @@ pub mod minecraft;
 pub mod paths;
 pub mod providers;
 pub mod reviews;
+pub mod updater;
 
 pub use error::{LauncherError, Result};
 pub use paths::LauncherPaths;

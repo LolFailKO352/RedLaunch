@@ -16,6 +16,9 @@ use launcher_core::providers::{
     search_catalog, ContentKind, ProviderKind, SearchQuery,
 };
 use launcher_core::reviews::ReviewStore;
+use launcher_core::updater::{
+    check_for_updates, download_update, UpdateInfo, CURRENT_VERSION,
+};
 use launcher_core::LauncherPaths;
 use reqwest::Client;
 use sha1::{Digest, Sha1};
@@ -32,6 +35,7 @@ struct AppState {
     instances: Mutex<Vec<InstanceConfig>>,
     filtered_instances: Mutex<Vec<InstanceConfig>>,
     manifest: Mutex<Option<VersionManifest>>,
+    latest_update: Mutex<Option<UpdateInfo>>,
     kill_tx: Mutex<Option<oneshot::Sender<()>>>,
     client: Client,
 }
@@ -44,7 +48,9 @@ impl AppState {
         let reviews = ReviewStore::load(&paths)?;
         let inst_mgr = InstanceManager::new(paths.clone());
         let instances = inst_mgr.list()?;
-        let client = Client::builder().user_agent("RedLaunch/0.1.0").build()?;
+        let client = Client::builder()
+            .user_agent(format!("RedLaunch/{CURRENT_VERSION}"))
+            .build()?;
 
         Ok(Self {
             paths,
@@ -54,6 +60,7 @@ impl AppState {
             filtered_instances: Mutex::new(instances.clone()),
             instances: Mutex::new(instances),
             manifest: Mutex::new(None),
+            latest_update: Mutex::new(None),
             kill_tx: Mutex::new(None),
             client,
         })
@@ -74,9 +81,26 @@ fn main() -> anyhow::Result<()> {
     let ui = MainWindow::new()?;
 
     // Populate initial UI state instantaneously (zero blocking on main thread)
+    ui.set_app_version(CURRENT_VERSION.into());
     sync_instances_to_ui(&ui, &state);
     sync_accounts_to_ui(&ui, &state);
     sync_settings_to_ui(&ui, &state);
+
+    // Optional background update check on startup
+    if state.config.lock().unwrap().auto_check_updates {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        rt.spawn(async move {
+            if let Ok(info) = check_for_updates(&state.client).await {
+                *state.latest_update.lock().unwrap() = Some(info.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        apply_update_info_to_ui(&ui, &info);
+                    }
+                });
+            }
+        });
+    }
 
     // Async background Java scan
     {
@@ -1157,6 +1181,160 @@ fn main() -> anyhow::Result<()> {
     }
 
     {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        ui.on_toggle_auto_updates(move |enabled| {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.auto_check_updates = enabled;
+            let _ = cfg.save(&state.paths);
+            drop(cfg);
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_status_text(
+                    if enabled {
+                        "Automatic startup update checks enabled"
+                    } else {
+                        "Automatic startup update checks disabled"
+                    }
+                    .into(),
+                );
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        let rt = Arc::clone(&rt);
+        ui.on_check_for_updates(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_update_checking(true);
+            ui.set_update_status_text("Checking GitHub Releases for updates...".into());
+            let ui_c = ui.as_weak();
+            let state = Arc::clone(&state);
+
+            rt.spawn(async move {
+                match check_for_updates(&state.client).await {
+                    Ok(info) => {
+                        *state.latest_update.lock().unwrap() = Some(info.clone());
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_c.upgrade() {
+                                ui.set_update_checking(false);
+                                apply_update_info_to_ui(&ui, &info);
+                                ui.set_status_text(
+                                    if info.update_available {
+                                        format!("Update v{} is available!", info.latest_version)
+                                    } else {
+                                        format!("RedLaunch v{} is up to date", info.current_version)
+                                    }
+                                    .into(),
+                                );
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        let msg = format!("Update check failed: {e}");
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_c.upgrade() {
+                                ui.set_update_checking(false);
+                                ui.set_update_status_text(msg.clone().into());
+                                ui.set_status_text(msg.into());
+                            }
+                        });
+                    }
+                }
+            });
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        let rt = Arc::clone(&rt);
+        ui.on_download_and_install_update(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Some(info) = state.latest_update.lock().unwrap().clone() else {
+                ui.set_update_status_text("Run 'Check for Updates' first.".into());
+                return;
+            };
+            ui.set_update_downloading(true);
+            ui.set_progress_visible(true);
+            ui.set_progress_value(0.0);
+            ui.set_update_status_text("Downloading update & verifying SHA-256...".into());
+
+            let ui_c = ui.as_weak();
+            let state = Arc::clone(&state);
+            rt.spawn(async move {
+                let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel::<ProgressEvent>();
+                let ui_prog = ui_c.clone();
+                tokio::spawn(async move {
+                    while let Some(ev) = prog_rx.recv().await {
+                        let ratio = if ev.total > 0 {
+                            (ev.current as f32 / ev.total as f32).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        let msg = ev.message;
+                        let ui_p = ui_prog.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_p.upgrade() {
+                                ui.set_progress_visible(true);
+                                ui.set_progress_value(ratio);
+                                ui.set_status_text(msg.into());
+                            }
+                        });
+                    }
+                });
+
+                match download_update(&state.client, &state.paths, &info, Some(&prog_tx)).await {
+                    Ok(downloaded_path) => {
+                        let launch_res = launch_downloaded_installer(&downloaded_path);
+                        let file_display = downloaded_path
+                            .file_name()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| downloaded_path.display().to_string());
+                        let is_win_setup = cfg!(windows)
+                            && file_display.to_ascii_lowercase().ends_with("-setup.exe");
+
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_c.upgrade() {
+                                ui.set_update_downloading(false);
+                                ui.set_progress_visible(false);
+                                match launch_res {
+                                    Ok(()) => {
+                                        ui.set_update_status_text(
+                                            format!("Verified & launched {file_display}! Follow the installer to finish updating.").into(),
+                                        );
+                                        ui.set_status_text(format!("Launched update {file_display}").into());
+                                        if is_win_setup {
+                                            let _ = slint::quit_event_loop();
+                                        }
+                                    }
+                                    Err(e) => {
+                                        let msg = format!("Downloaded to {}, but could not open: {e}", downloaded_path.display());
+                                        ui.set_update_status_text(msg.clone().into());
+                                        ui.set_status_text(msg.into());
+                                    }
+                                }
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        let msg = format!("Update download failed: {e}");
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_c.upgrade() {
+                                ui.set_update_downloading(false);
+                                ui.set_progress_visible(false);
+                                ui.set_update_status_text(msg.clone().into());
+                                ui.set_status_text(msg.into());
+                            }
+                        });
+                    }
+                }
+            });
+        });
+    }
+
+    {
         let state = Arc::clone(&state);
         ui.on_open_data_folder(move || {
             let _ = open::that(state.paths.root());
@@ -1263,6 +1441,7 @@ fn sync_settings_to_ui(ui: &MainWindow, state: &AppState) {
     ui.set_cfg_jvm_args(cfg.default_jvm_args.clone().into());
     ui.set_cfg_show_console_on_launch(cfg.show_console_on_launch);
     ui.set_cfg_close_on_launch(cfg.close_launcher_on_game_start);
+    ui.set_cfg_auto_check_updates(cfg.auto_check_updates);
     ui.set_cfg_ms_client_id(cfg.microsoft_client_id.clone().into());
     ui.set_cfg_cf_api_key(cfg.curseforge_api_key.clone().into());
     ui.set_cfg_cf_proxy_url(cfg.curseforge_proxy_url.clone().into());
@@ -1320,6 +1499,43 @@ fn sync_reviews_to_ui(ui: &MainWindow, state: &AppState, provider: &str, project
         .collect();
     ui.set_detail_avg_rating(avg_label.into());
     ui.set_detail_reviews(ModelRc::new(VecModel::from(ui_revs)));
+}
+
+fn apply_update_info_to_ui(ui: &MainWindow, info: &UpdateInfo) {
+    ui.set_update_available(info.update_available);
+    ui.set_update_latest_version(info.latest_version.clone().into());
+    ui.set_update_release_url(info.release_url.clone().into());
+    ui.set_update_notes(info.release_notes.clone().into());
+    ui.set_update_asset_label(info.asset_name.clone().unwrap_or_default().into());
+    if info.update_available {
+        ui.set_update_status_text(
+            format!(
+                "RedLaunch v{} is available (you have v{}). Download verifies SHA-256 automatically.",
+                info.latest_version, info.current_version
+            )
+            .into(),
+        );
+    } else {
+        ui.set_update_status_text(
+            format!(
+                "You're up to date! Running the latest release (v{}).",
+                info.current_version
+            )
+            .into(),
+        );
+    }
+}
+
+fn launch_downloaded_installer(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let lower = path.to_string_lossy().to_ascii_lowercase();
+        if lower.ends_with(".exe") {
+            std::process::Command::new(path).spawn()?;
+            return Ok(());
+        }
+    }
+    open::that(path)
 }
 
 fn format_downloads(n: u64) -> String {

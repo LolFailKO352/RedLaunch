@@ -24,6 +24,7 @@ Grab the latest native installer or portable archive from **[GitHub Releases](ht
 - **Mod Loaders**: Vanilla, **Fabric**, **Quilt**, **Forge**, **NeoForge**, and **LiteLoader**.
 - **Discover & User Reviews**: Browse and install from **Modrinth**, **CurseForge**, **FTB**, **ATLauncher**, and **Technic** with live icons and 1–5 ★ user reviews.
 - **Automatic Mojang Java Runtimes**: Automatically detects system Java or downloads & SHA-1 verifies official Mojang Java runtimes (Java 8 / 17 / 21 / 25) per Minecraft version.
+- **Built-in Updater**: Checks GitHub Releases (automatically on startup or on-demand in Settings), downloads the matching native installer with SHA-256 verification, and launches it cleanly.
 - **Accounts**: Offline profiles + 1-click browser Microsoft OAuth2 sign-in *(note: official Microsoft login awaits Mojang AppID allowlist approval via `aka.ms/mce-reviewappid`)*.
 
 ## Building from Source

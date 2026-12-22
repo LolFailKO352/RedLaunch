@@ -30,6 +30,8 @@ pub struct LauncherConfig {
     pub corner_style: String,
     /// Show friendly personalized welcome banner on Instances home screen.
     pub show_welcome_banner: bool,
+    /// Automatically check GitHub Releases for RedLaunch updates on startup.
+    pub auto_check_updates: bool,
     /// Optional advanced override for Microsoft Entra / Azure App Client ID.
     pub microsoft_client_id: String,
     /// Optional advanced override for CurseForge Core API key.
@@ -54,6 +56,7 @@ impl Default for LauncherConfig {
             sidebar_mode: "auto".to_string(),
             corner_style: "rounded".to_string(),
             show_welcome_banner: true,
+            auto_check_updates: true,
             microsoft_client_id: String::new(),
             curseforge_api_key: String::new(),
             curseforge_proxy_url: String::new(),

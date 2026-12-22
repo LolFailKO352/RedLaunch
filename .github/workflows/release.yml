@@ -259,6 +259,7 @@ jobs:
           - **Built-in Content Editor:** Manage Mods, Resource Packs, Shader Packs & Worlds (enable/disable, delete, open folder, 1-click install).
           - **Discover & User Reviews:** Browse & 1-click install from Modrinth, CurseForge, FTB, ATLauncher & Technic with live thumbnails and 1–5 ★ user reviews.
           - **Automatic Mojang Java Runtimes:** Automatically downloads and verifies the right official Mojang Java runtime (Java 8 / 17 / 21 / 25) per Minecraft version.
+          - **Built-in Updater (Settings):** Automatic & manual update checks via GitHub Releases with SHA-256 verification and smart native installer matching (`.exe` setup, `.rpm`, `.deb`, `.dmg`).
           - **Responsive UI & 7 Live Themes:** Crimson Dark, OLED Black, Emerald Craft, Nord Frost, Catppuccin Mocha, Sunset Amber & Daylight Clean + 8 accent colors + Cozy/Compact cards + corner & sidebar customization.
           - **Accounts:** Offline accounts + 1-click browser Microsoft OAuth2 sign-in *(note: official Microsoft login awaits Mojang AppID allowlist approval via `aka.ms/mce-reviewappid`)*.
           EOF

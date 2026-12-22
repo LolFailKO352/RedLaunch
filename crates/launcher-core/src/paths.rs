@@ -14,6 +14,7 @@ pub struct LauncherPaths {
     pub libraries: PathBuf,
     pub versions: PathBuf,
     pub runtimes: PathBuf,
+    pub updates: PathBuf,
     pub icons_cache: PathBuf,
     pub accounts_file: PathBuf,
     pub config_file: PathBuf,
@@ -54,6 +55,7 @@ impl LauncherPaths {
             libraries: root.join("libraries"),
             versions: root.join("versions"),
             runtimes: root.join("runtimes"),
+            updates: root.join("updates"),
             icons_cache: root.join("meta").join("icons"),
             accounts_file: root.join("accounts.json"),
             config_file: root.join("config.toml"),
@@ -72,6 +74,7 @@ impl LauncherPaths {
             &self.libraries,
             &self.versions,
             &self.runtimes,
+            &self.updates,
             &self.icons_cache,
         ] {
             fs::create_dir_all(dir)?;
