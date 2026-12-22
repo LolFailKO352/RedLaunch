@@ -529,7 +529,13 @@ export component MainWindow inherits Window {
     in-out property <string> new-inst-group: "Default";
     in-out property <[string]> mc-versions: ["1.21.4", "1.21.1", "1.20.4", "1.20.1"];
     in-out property <string> new-inst-mc-version: "1.21.4";
+    in-out property <bool> include-releases: true;
     in-out property <bool> include-snapshots: false;
+    in-out property <bool> include-betas: false;
+    in-out property <bool> include-alphas: false;
+    in-out property <bool> versions-oldest-first: false;
+    in-out property <string> mc-version-filter: "";
+    in-out property <int> mc-version-count: 0;
     in-out property <string> new-inst-loader: "Fabric";
 
     // Discover tab (Modpacks & Mods + Detail & User Reviews)
@@ -598,7 +604,7 @@ export component MainWindow inherits Window {
     callback create-instance(string, string, string, string);
     callback open-edit-instance();
     callback save-edit-instance(string, string, int, int, string, string);
-    callback toggle-snapshots(bool);
+    callback refresh-mc-versions();
     callback launch-selected();
     callback kill-game();
     callback open-instance-folder();
@@ -941,7 +947,19 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Minecraft Version"; color: Theme.text-muted; font-size: 12px; }
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Text { text: "Minecraft Version (" + root.mc-version-count + ")"; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+                                        ActionButton {
+                                            label: root.versions-oldest-first ? "Oldest ↑" : "Newest ↓";
+                                            height: 22px;
+                                            width: 82px;
+                                            clicked => {
+                                                root.versions-oldest-first = !root.versions-oldest-first;
+                                                root.refresh-mc-versions();
+                                            }
+                                        }
+                                    }
                                     ComboBox { model: root.mc-versions; current-value <=> root.new-inst-mc-version; }
                                 }
                                 VerticalLayout {
@@ -957,31 +975,59 @@ export component MainWindow inherits Window {
                             }
 
                             HorizontalLayout {
-                                alignment: space-between;
-                                spacing: 8px;
-                                CheckBox {
-                                    text: "Include Snapshots";
-                                    checked <=> root.include-snapshots;
-                                    toggled => { root.toggle-snapshots(root.include-snapshots); }
+                                spacing: 10px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text <=> root.mc-version-filter;
+                                    placeholder-text: "Filter version (e.g. 1.12.2, b1.7.3, a1.2.6, 24w...)";
+                                    edited => { root.refresh-mc-versions(); }
                                 }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    ActionButton { label: "Cancel"; width: 84px; clicked => { root.show-new-instance = false; } }
-                                    ActionButton {
-                                        label: "Create";
-                                        bg: #10b981;
-                                        bg-hover: #34d399;
-                                        fg: #052e16;
-                                        border: #10b981;
-                                        width: 112px;
-                                        clicked => {
-                                            root.create-instance(
-                                                root.new-inst-name,
-                                                root.new-inst-group,
-                                                root.new-inst-mc-version,
-                                                root.new-inst-loader
-                                            );
-                                        }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                CheckBox {
+                                    text: "Releases";
+                                    checked <=> root.include-releases;
+                                    toggled => { root.refresh-mc-versions(); }
+                                }
+                                CheckBox {
+                                    text: "Snapshots";
+                                    checked <=> root.include-snapshots;
+                                    toggled => { root.refresh-mc-versions(); }
+                                }
+                                CheckBox {
+                                    text: "Beta";
+                                    checked <=> root.include-betas;
+                                    toggled => { root.refresh-mc-versions(); }
+                                }
+                                CheckBox {
+                                    text: "Alpha";
+                                    checked <=> root.include-alphas;
+                                    toggled => { root.refresh-mc-versions(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 8px;
+                                ActionButton { label: "Cancel"; width: 84px; clicked => { root.show-new-instance = false; } }
+                                ActionButton {
+                                    label: "Create";
+                                    bg: #10b981;
+                                    bg-hover: #34d399;
+                                    fg: #052e16;
+                                    border: #10b981;
+                                    width: 112px;
+                                    clicked => {
+                                        root.create-instance(
+                                            root.new-inst-name,
+                                            root.new-inst-group,
+                                            root.new-inst-mc-version,
+                                            root.new-inst-loader
+                                        );
                                     }
                                 }
                             }

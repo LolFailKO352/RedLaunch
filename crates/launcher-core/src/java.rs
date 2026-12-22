@@ -33,6 +33,16 @@ impl JavaInstallation {
 
 /// Recommended minimum Java major version for a given Minecraft version string.
 pub fn recommended_java_major(mc_version: &str) -> u32 {
+    let lower = mc_version.trim().to_ascii_lowercase();
+    if lower.starts_with('a')
+        || lower.starts_with('b')
+        || lower.starts_with('c')
+        || lower.starts_with("inf")
+        || lower.starts_with("rd-")
+    {
+        return 8;
+    }
+
     let parts: Vec<u32> = mc_version
         .split(['.', '-', '_'])
         .take(3)

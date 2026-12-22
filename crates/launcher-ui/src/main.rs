@@ -128,19 +128,12 @@ fn main() -> anyhow::Result<()> {
         let state = Arc::clone(&state);
         rt.spawn(async move {
             if let Ok(manifest) = VersionManifest::fetch(&state.client, &state.paths).await {
-                let releases: Vec<SharedString> = manifest
-                    .releases()
-                    .into_iter()
-                    .take(40)
-                    .map(|v| SharedString::from(v.id.as_str()))
-                    .collect();
-                let latest = manifest.latest.release.clone();
                 *state.manifest.lock().unwrap() = Some(manifest);
                 let ui_c = ui_weak.clone();
+                let state_c = Arc::clone(&state);
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = ui_c.upgrade() {
-                        ui.set_mc_versions(ModelRc::new(VecModel::from(releases)));
-                        ui.set_new_inst_mc_version(latest.into());
+                        sync_mc_versions_to_ui(&ui, &state_c);
                     }
                 });
             }
@@ -230,21 +223,9 @@ fn main() -> anyhow::Result<()> {
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
-        ui.on_toggle_snapshots(move |show_snaps| {
+        ui.on_refresh_mc_versions(move || {
             if let Some(ui) = ui_weak.upgrade() {
-                if let Some(manifest) = state.manifest.lock().unwrap().as_ref() {
-                    let vers: Vec<SharedString> = manifest
-                        .versions
-                        .iter()
-                        .filter(|v| show_snaps || v.version_type == "release")
-                        .take(80)
-                        .map(|v| SharedString::from(v.id.as_str()))
-                        .collect();
-                    if let Some(first) = vers.first().cloned() {
-                        ui.set_new_inst_mc_version(first);
-                    }
-                    ui.set_mc_versions(ModelRc::new(VecModel::from(vers)));
-                }
+                sync_mc_versions_to_ui(&ui, &state);
             }
         });
     }
@@ -1343,6 +1324,49 @@ fn main() -> anyhow::Result<()> {
 
     ui.run()?;
     Ok(())
+}
+
+fn sync_mc_versions_to_ui(ui: &MainWindow, state: &AppState) {
+    let Some(manifest) = state.manifest.lock().unwrap().clone() else {
+        return;
+    };
+    let show_rel = ui.get_include_releases();
+    let show_snap = ui.get_include_snapshots();
+    let show_beta = ui.get_include_betas();
+    let show_alpha = ui.get_include_alphas();
+    let oldest_first = ui.get_versions_oldest_first();
+    let query = ui.get_mc_version_filter().trim().to_ascii_lowercase();
+
+    let mut vers: Vec<SharedString> = manifest
+        .versions
+        .iter()
+        .filter(|v| {
+            let type_ok = match v.version_type.as_str() {
+                "release" => show_rel,
+                "snapshot" => show_snap,
+                "old_beta" => show_beta,
+                "old_alpha" => show_alpha,
+                _ => show_snap,
+            };
+            type_ok && (query.is_empty() || v.id.to_ascii_lowercase().contains(&query))
+        })
+        .map(|v| SharedString::from(v.id.as_str()))
+        .collect();
+
+    if oldest_first {
+        vers.reverse();
+    }
+
+    let count = vers.len() as i32;
+    let current = ui.get_new_inst_mc_version();
+    let keep_current = vers.iter().any(|v| v == &current);
+    if !keep_current {
+        if let Some(first) = vers.first().cloned() {
+            ui.set_new_inst_mc_version(first);
+        }
+    }
+    ui.set_mc_version_count(count);
+    ui.set_mc_versions(ModelRc::new(VecModel::from(vers)));
 }
 
 fn selected_instance(ui: &MainWindow, state: &AppState) -> Option<InstanceConfig> {

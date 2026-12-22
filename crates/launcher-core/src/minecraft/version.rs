@@ -36,6 +36,10 @@ pub struct AssetIndexInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetIndexFile {
+    #[serde(default, rename = "virtual")]
+    pub is_virtual: bool,
+    #[serde(default)]
+    pub map_to_resources: bool,
     pub objects: HashMap<String, AssetObject>,
 }
 

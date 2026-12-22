@@ -223,7 +223,11 @@ pub async fn prepare_and_launch(
 
     classpath_entries.push(client_jar);
 
-    // 6. Download asset index & assets
+    let game_dir = paths.instance_minecraft_dir(&instance.id);
+    fs::create_dir_all(&game_dir)?;
+
+    // 6. Download asset index & assets (including virtual/legacy asset mapping for Alpha/Beta/pre-1.6)
+    let mut game_assets_dir = paths.assets.clone();
     let asset_index_id = if let Some(ai) = &meta.asset_index {
         let index_path = paths.assets_indexes_dir().join(format!("{}.json", ai.id));
         download_file(
@@ -239,7 +243,7 @@ pub async fn prepare_and_launch(
 
         let index_file: AssetIndexFile = serde_json::from_str(&fs::read_to_string(&index_path)?)?;
         let mut asset_tasks = Vec::with_capacity(index_file.objects.len());
-        for (name, obj) in index_file.objects {
+        for (name, obj) in &index_file.objects {
             let prefix = &obj.hash[..2];
             let dest = paths.assets_objects_dir().join(prefix).join(&obj.hash);
             if dest.exists() {
@@ -251,8 +255,8 @@ pub async fn prepare_and_launch(
                     obj.hash
                 ),
                 dest,
-                sha1: Some(obj.hash),
-                label: name,
+                sha1: Some(obj.hash.clone()),
+                label: name.clone(),
             });
         }
         if !asset_tasks.is_empty() {
@@ -266,14 +270,32 @@ pub async fn prepare_and_launch(
             )
             .await?;
         }
+
+        if index_file.is_virtual || index_file.map_to_resources {
+            let target_dir = if index_file.map_to_resources {
+                game_dir.join("resources")
+            } else {
+                paths.assets.join("virtual").join(&ai.id)
+            };
+            for (name, obj) in &index_file.objects {
+                let prefix = &obj.hash[..2];
+                let src = paths.assets_objects_dir().join(prefix).join(&obj.hash);
+                let dst = target_dir.join(name);
+                if src.exists() && !dst.exists() {
+                    if let Some(parent) = dst.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let _ = fs::copy(&src, &dst);
+                }
+            }
+            game_assets_dir = target_dir;
+        }
         ai.id.clone()
     } else {
         meta.assets.clone().unwrap_or_else(|| "legacy".to_string())
     };
 
     // 7. Build JVM & Game command line
-    let game_dir = paths.instance_minecraft_dir(&instance.id);
-    fs::create_dir_all(&game_dir)?;
 
     let cp_sep = if cfg!(windows) { ";" } else { ":" };
     let classpath = classpath_entries
@@ -287,9 +309,14 @@ pub async fn prepare_and_launch(
     vars.insert("version_name", meta.id.clone());
     vars.insert("game_directory", game_dir.to_string_lossy().to_string());
     vars.insert("assets_root", paths.assets.to_string_lossy().to_string());
+    vars.insert("game_assets", game_assets_dir.to_string_lossy().to_string());
     vars.insert("assets_index_name", asset_index_id);
     vars.insert("auth_uuid", account.uuid.clone());
     vars.insert("auth_access_token", account.access_token.clone());
+    vars.insert(
+        "auth_session",
+        format!("token:{}:{}", account.access_token, account.uuid),
+    );
     vars.insert("clientid", "0".to_string());
     vars.insert("auth_xuid", "0".to_string());
     vars.insert("user_type", account.user_type().to_string());
