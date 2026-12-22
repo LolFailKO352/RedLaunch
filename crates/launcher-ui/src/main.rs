@@ -472,6 +472,9 @@ fn main() -> anyhow::Result<()> {
             ui.set_progress_visible(true);
             ui.set_progress_value(0.0);
             ui.set_status_text(format!("Preparing {}...", inst.name).into());
+            if state.config.lock().unwrap().show_console_on_launch {
+                ui.set_active_tab(3);
+            }
 
             let ui_weak_task = ui.as_weak();
             let state = Arc::clone(&state);
@@ -950,7 +953,11 @@ fn main() -> anyhow::Result<()> {
                 match start_microsoft_device_code(&state.client, &client_id).await {
                     Ok(prompt) => {
                         let code = prompt.user_code.clone();
-                        let url = prompt.verification_uri.clone();
+                        let sep = if prompt.verification_uri.contains('?') { '&' } else { '?' };
+                        let url = format!("{}{}otc={}", prompt.verification_uri, sep, code);
+                        let copied = arboard::Clipboard::new()
+                            .and_then(|mut cb| cb.set_text(code.clone()))
+                            .is_ok();
                         let _ = open::that(&url);
                         let ui_c = ui_weak_task.clone();
                         let _ = slint::invoke_from_event_loop(move || {
@@ -958,7 +965,12 @@ fn main() -> anyhow::Result<()> {
                                 ui.set_ms_device_code(code.into());
                                 ui.set_ms_verification_url(url.into());
                                 ui.set_ms_auth_status(
-                                    "Browser opened! Enter the code above to sign in...".into(),
+                                    if copied {
+                                        "Code copied to clipboard & browser opened! Press Ctrl+V if not auto-filled."
+                                    } else {
+                                        "Browser opened! Copy or enter the code above to sign in..."
+                                    }
+                                    .into(),
                                 );
                             }
                         });
@@ -1007,6 +1019,25 @@ fn main() -> anyhow::Result<()> {
     {
         ui.on_open_url(move |url| {
             let _ = open::that(url.as_str());
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_copy_text(move |text| {
+            let ok = arboard::Clipboard::new()
+                .and_then(|mut cb| cb.set_text(text.to_string()))
+                .is_ok();
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_status_text(
+                    if ok {
+                        "Copied to clipboard!"
+                    } else {
+                        "Could not access system clipboard."
+                    }
+                    .into(),
+                );
+            }
         });
     }
 
@@ -1111,6 +1142,41 @@ fn main() -> anyhow::Result<()> {
     }
 
     {
+        let ui_weak = ui.as_weak();
+        let state = Arc::clone(&state);
+        ui.on_save_appearance(
+            move |theme_id,
+                  accent_id,
+                  compact_cards,
+                  sidebar_mode,
+                  corner_style,
+                  show_welcome,
+                  show_console,
+                  close_on_launch| {
+                let mut cfg = state.config.lock().unwrap();
+                cfg.theme_id = theme_id.to_string();
+                cfg.accent_id = accent_id.to_string();
+                cfg.compact_cards = compact_cards;
+                cfg.sidebar_mode = sidebar_mode.to_string();
+                cfg.corner_style = corner_style.to_string();
+                cfg.show_welcome_banner = show_welcome;
+                cfg.show_console_on_launch = show_console;
+                cfg.close_launcher_on_game_start = close_on_launch;
+                let res = cfg.save(&state.paths);
+                drop(cfg);
+                if let Some(ui) = ui_weak.upgrade() {
+                    match res {
+                        Ok(()) => ui.set_status_text("Appearance & preferences saved".into()),
+                        Err(e) => {
+                            ui.set_status_text(format!("Failed to save appearance: {e}").into())
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    {
         let state = Arc::clone(&state);
         ui.on_open_data_folder(move || {
             let _ = open::that(state.paths.root());
@@ -1200,7 +1266,12 @@ fn sync_accounts_to_ui(ui: &MainWindow, state: &AppState) {
             active: Some(a.id.as_str()) == active_id,
         })
         .collect();
+    let active_user = store
+        .active()
+        .map(|a| a.username.clone())
+        .unwrap_or_default();
     ui.set_active_account_label(label.into());
+    ui.set_active_username(active_user.into());
     ui.set_accounts(ModelRc::new(VecModel::from(items)));
 }
 
@@ -1210,9 +1281,19 @@ fn sync_settings_to_ui(ui: &MainWindow, state: &AppState) {
     ui.set_cfg_min_ram(cfg.default_min_memory_mb as i32);
     ui.set_cfg_max_ram(cfg.default_max_memory_mb as i32);
     ui.set_cfg_jvm_args(cfg.default_jvm_args.clone().into());
+    ui.set_cfg_show_console_on_launch(cfg.show_console_on_launch);
+    ui.set_cfg_close_on_launch(cfg.close_launcher_on_game_start);
     ui.set_cfg_ms_client_id(cfg.microsoft_client_id.clone().into());
     ui.set_cfg_cf_api_key(cfg.curseforge_api_key.clone().into());
     ui.set_cfg_cf_proxy_url(cfg.curseforge_proxy_url.clone().into());
+
+    let theme = ui.global::<Theme>();
+    theme.set_theme_id(cfg.theme_id.clone().into());
+    theme.set_accent_id(cfg.accent_id.clone().into());
+    theme.set_compact_cards(cfg.compact_cards);
+    theme.set_sidebar_mode(cfg.sidebar_mode.clone().into());
+    theme.set_corner_style(cfg.corner_style.clone().into());
+    theme.set_show_welcome_banner(cfg.show_welcome_banner);
 }
 
 fn sync_content_to_ui(ui: &MainWindow, state: &AppState, folder: ContentFolder) {

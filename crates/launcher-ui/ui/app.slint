@@ -1,5 +1,195 @@
 import { ComboBox, LineEdit, ScrollView, CheckBox, SpinBox, ProgressIndicator } from "std-widgets.slint";
 
+export global Theme {
+    in-out property <string> theme-id: "crimson";
+    in-out property <string> accent-id: "theme";
+    in-out property <bool> compact-cards: false;
+    in-out property <string> sidebar-mode: "auto";
+    in-out property <string> corner-style: "rounded";
+    in-out property <bool> show-welcome-banner: true;
+
+    out property <bool> is-light: theme-id == "daylight";
+    out property <length> radius: corner-style == "sharp" ? 4px : (corner-style == "soft" ? 16px : 11px);
+    out property <length> btn-radius: corner-style == "sharp" ? 4px : (corner-style == "soft" ? 13px : 8px);
+
+    out property <string> theme-label:
+        theme-id == "oled" ? "OLED Black" :
+        theme-id == "emerald" ? "Emerald Craft" :
+        theme-id == "nord" ? "Nord Frost" :
+        theme-id == "catppuccin" ? "Catppuccin Mocha" :
+        theme-id == "amber" ? "Sunset Amber" :
+        theme-id == "daylight" ? "Daylight Clean" :
+        "Crimson Dark";
+
+    // Core surface palette
+    out property <color> bg:
+        theme-id == "oled" ? #000000 :
+        theme-id == "emerald" ? #08100d :
+        theme-id == "nord" ? #191e28 :
+        theme-id == "catppuccin" ? #181825 :
+        theme-id == "amber" ? #110d0a :
+        theme-id == "daylight" ? #eef2f6 :
+        #0b0d12;
+
+    out property <color> sidebar-bg:
+        theme-id == "oled" ? #07080c :
+        theme-id == "emerald" ? #0c1713 :
+        theme-id == "nord" ? #202634 :
+        theme-id == "catppuccin" ? #1e1e2e :
+        theme-id == "amber" ? #18120e :
+        theme-id == "daylight" ? #ffffff :
+        #10131b;
+
+    out property <color> card-bg:
+        theme-id == "oled" ? #0d1017 :
+        theme-id == "emerald" ? #101f19 :
+        theme-id == "nord" ? #272f3f :
+        theme-id == "catppuccin" ? #242437 :
+        theme-id == "amber" ? #1f1712 :
+        theme-id == "daylight" ? #ffffff :
+        #131722;
+
+    out property <color> card-hover:
+        theme-id == "oled" ? #141924 :
+        theme-id == "emerald" ? #152921 :
+        theme-id == "nord" ? #303a4e :
+        theme-id == "catppuccin" ? #2d2d44 :
+        theme-id == "amber" ? #291f18 :
+        theme-id == "daylight" ? #f8fafc :
+        #191f2d;
+
+    out property <color> card-selected:
+        theme-id == "oled" ? #161018 :
+        theme-id == "emerald" ? #122c22 :
+        theme-id == "nord" ? #233349 :
+        theme-id == "catppuccin" ? #2e2644 :
+        theme-id == "amber" ? #2d1f13 :
+        theme-id == "daylight" ? #f1f5f9 :
+        #21161d;
+
+    out property <color> surface-subtle:
+        theme-id == "oled" ? #06070a :
+        theme-id == "emerald" ? #0a1410 :
+        theme-id == "nord" ? #1c222e :
+        theme-id == "catppuccin" ? #1a1a29 :
+        theme-id == "amber" ? #140f0c :
+        theme-id == "daylight" ? #e2e8f0 :
+        #0e1118;
+
+    out property <color> tile-bg:
+        theme-id == "oled" ? #121622 :
+        theme-id == "emerald" ? #142820 :
+        theme-id == "nord" ? #2f384c :
+        theme-id == "catppuccin" ? #2c2c44 :
+        theme-id == "amber" ? #2a2019 :
+        theme-id == "daylight" ? #f1f5f9 :
+        #1a2030;
+
+    out property <color> border:
+        theme-id == "oled" ? #1b2130 :
+        theme-id == "emerald" ? #1b362b :
+        theme-id == "nord" ? #39445b :
+        theme-id == "catppuccin" ? #363652 :
+        theme-id == "amber" ? #38291f :
+        theme-id == "daylight" ? #cbd5e1 :
+        #202838;
+
+    out property <color> divider:
+        theme-id == "oled" ? #141820 :
+        theme-id == "emerald" ? #162b22 :
+        theme-id == "nord" ? #2e374a :
+        theme-id == "catppuccin" ? #2b2b42 :
+        theme-id == "amber" ? #2a1f17 :
+        theme-id == "daylight" ? #e2e8f0 :
+        #1c2230;
+
+    // Secondary buttons
+    out property <color> btn-bg:
+        theme-id == "daylight" ? #e2e8f0 :
+        theme-id == "oled" ? #121621 :
+        theme-id == "emerald" ? #152921 :
+        theme-id == "nord" ? #2f384c :
+        theme-id == "catppuccin" ? #2c2c44 :
+        theme-id == "amber" ? #2a2019 :
+        #1a202e;
+
+    out property <color> btn-hover:
+        theme-id == "daylight" ? #cbd5e1 :
+        theme-id == "oled" ? #1c2233 :
+        theme-id == "emerald" ? #1d382d :
+        theme-id == "nord" ? #3b465e :
+        theme-id == "catppuccin" ? #383856 :
+        theme-id == "amber" ? #382a20 :
+        #252e42;
+
+    out property <color> btn-border:
+        theme-id == "daylight" ? #94a3b8 :
+        theme-id == "oled" ? #222a3d :
+        theme-id == "emerald" ? #234436 :
+        theme-id == "nord" ? #44516b :
+        theme-id == "catppuccin" ? #434366 :
+        theme-id == "amber" ? #473427 :
+        #2b354a;
+
+    // Text hierarchy
+    out property <color> text-primary: is-light ? #0f172a : #f8fafc;
+    out property <color> text-secondary: is-light ? #334155 : #cbd5e1;
+    out property <color> text-muted: is-light ? #475569 : #94a3b8;
+    out property <color> text-dim: is-light ? #64748b : #64748b;
+
+    // Console colors (always crisp terminal look)
+    out property <color> console-bg: is-light ? #0f172a : #07090d;
+    out property <color> console-fg: #cbd5e1;
+
+    // Effective accent resolution (user accent override > theme default accent)
+    out property <string> eff-accent:
+        accent-id != "theme" ? accent-id :
+        theme-id == "emerald" ? "emerald" :
+        theme-id == "nord" ? "ocean" :
+        theme-id == "catppuccin" ? "violet" :
+        theme-id == "amber" ? "amber" :
+        "crimson";
+
+    out property <color> accent:
+        eff-accent == "emerald" ? #10b981 :
+        eff-accent == "ocean" ? #38bdf8 :
+        eff-accent == "violet" ? #a855f7 :
+        eff-accent == "amber" ? #f59e0b :
+        eff-accent == "rose" ? #f43f5e :
+        eff-accent == "cyan" ? #06b6d4 :
+        #ef4444;
+
+    out property <color> accent-strong:
+        eff-accent == "emerald" ? #059669 :
+        eff-accent == "ocean" ? #0284c7 :
+        eff-accent == "violet" ? #9333ea :
+        eff-accent == "amber" ? #d97706 :
+        eff-accent == "rose" ? #e11d48 :
+        eff-accent == "cyan" ? #0891b2 :
+        #dc2626;
+
+    out property <color> accent-hover:
+        eff-accent == "emerald" ? #10b981 :
+        eff-accent == "ocean" ? #38bdf8 :
+        eff-accent == "violet" ? #a855f7 :
+        eff-accent == "amber" ? #f59e0b :
+        eff-accent == "rose" ? #f43f5e :
+        eff-accent == "cyan" ? #06b6d4 :
+        #ef4444;
+
+    out property <color> accent-fg: #ffffff;
+
+    out property <color> nav-active-bg:
+        is-light ? #e2e8f0 :
+        eff-accent == "emerald" ? #0f2920 :
+        eff-accent == "ocean" ? #112438 :
+        eff-accent == "violet" ? #26193a :
+        eff-accent == "amber" ? #2d200e :
+        eff-accent == "rose" ? #2d1420 :
+        eff-accent == "cyan" ? #0f2730 :
+        #261519;
+}
+
 export struct InstanceItem {
     id: string,
     name: string,
@@ -64,10 +254,10 @@ component SideNavItem inherits Rectangle {
     callback clicked();
 
     height: 42px;
-    border-radius: 9px;
-    background: active ? #261519 : (touch.has-hover ? #171b26 : transparent);
+    border-radius: Theme.btn-radius;
+    background: active ? Theme.nav-active-bg : (touch.has-hover ? Theme.card-hover : transparent);
     border-width: active ? 1px : 0px;
-    border-color: #7f1d1d;
+    border-color: Theme.accent;
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -86,7 +276,7 @@ component SideNavItem inherits Rectangle {
                 width: 3px;
                 height: 20px;
                 border-radius: 2px;
-                background: active ? #ef4444 : transparent;
+                background: active ? Theme.accent : transparent;
             }
         }
 
@@ -96,13 +286,13 @@ component SideNavItem inherits Rectangle {
                 source: root.nav-icon;
                 width: 18px;
                 height: 18px;
-                colorize: active ? #ef4444 : #94a3b8;
+                colorize: active ? Theme.accent : Theme.text-muted;
             }
         }
 
         if !compact: Text {
             text: root.label;
-            color: active ? #f8fafc : #94a3b8;
+            color: active ? Theme.text-primary : Theme.text-muted;
             font-size: 13px;
             font-weight: active ? 700 : 500;
             vertical-alignment: center;
@@ -117,18 +307,18 @@ component ActionButton inherits Rectangle {
     in property <string> label;
     in property <image> btn-icon;
     in property <bool> has-icon: false;
-    in property <color> bg: #1a202e;
-    in property <color> bg-hover: #252e42;
-    in property <color> fg: #f8fafc;
-    in property <color> border: #2b354a;
+    in property <color> bg: Theme.btn-bg;
+    in property <color> bg-hover: Theme.btn-hover;
+    in property <color> fg: Theme.text-primary;
+    in property <color> border: Theme.btn-border;
     in property <bool> enabled: true;
     callback clicked();
 
     height: 36px;
-    border-radius: 8px;
-    background: !enabled ? #141822 : (touch.has-hover ? bg-hover : bg);
+    border-radius: Theme.btn-radius;
+    background: !enabled ? Theme.surface-subtle : (touch.has-hover ? bg-hover : bg);
     border-width: 1px;
-    border-color: !enabled ? #1c2230 : (touch.has-hover ? #475569 : border);
+    border-color: !enabled ? Theme.divider : (touch.has-hover ? Theme.accent : border);
     opacity: enabled ? 1.0 : 0.45;
     clip: true;
 
@@ -173,9 +363,9 @@ component StarButton inherits Rectangle {
     width: 30px;
     height: 28px;
     border-radius: 6px;
-    background: star-num <= current-rating ? #451a03 : #1b2130;
+    background: star-num <= current-rating ? #451a03 : Theme.tile-bg;
     border-width: 1px;
-    border-color: star-num <= current-rating ? #f59e0b : #2d3748;
+    border-color: star-num <= current-rating ? #f59e0b : Theme.border;
 
     TouchArea {
         mouse-cursor: pointer;
@@ -184,10 +374,107 @@ component StarButton inherits Rectangle {
 
     Text {
         text: "★";
-        color: star-num <= current-rating ? #fbbf24 : #475569;
+        color: star-num <= current-rating ? #fbbf24 : Theme.text-dim;
         font-size: 16px;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+}
+
+component ThemeSwatchCard inherits Rectangle {
+    in property <string> label;
+    in property <string> subtitle;
+    in property <bool> selected;
+    in property <color> preview-bg;
+    in property <color> preview-card;
+    in property <color> preview-accent;
+    callback clicked();
+
+    height: 76px;
+    border-radius: Theme.btn-radius;
+    background: selected ? Theme.card-selected : (sw-touch.has-hover ? Theme.card-hover : Theme.surface-subtle);
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? Theme.accent : Theme.border;
+    clip: true;
+
+    sw-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 9px;
+        spacing: 6px;
+        alignment: space-between;
+
+        // Miniature window preview bar
+        Rectangle {
+            height: 26px;
+            border-radius: 5px;
+            background: root.preview-bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 4px;
+                Rectangle { width: 14px; border-radius: 3px; background: root.preview-card; }
+                Rectangle { horizontal-stretch: 1; border-radius: 3px; background: root.preview-card; }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.preview-accent; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 1px;
+            Text { text: root.label; color: Theme.text-primary; font-size: 12px; font-weight: 700; overflow: elide; }
+            Text { text: root.subtitle; color: Theme.text-muted; font-size: 10px; overflow: elide; }
+        }
+    }
+}
+
+component AccentPill inherits Rectangle {
+    in property <string> label;
+    in property <color> swatch;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 16px;
+    background: selected ? Theme.card-selected : (ac-touch.has-hover ? Theme.card-hover : Theme.surface-subtle);
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? root.swatch : Theme.border;
+
+    ac-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 7px;
+        alignment: center;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: root.swatch;
+            }
+        }
+        Text {
+            text: root.label;
+            color: selected ? Theme.text-primary : Theme.text-secondary;
+            font-size: 12px;
+            font-weight: selected ? 700 : 500;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -198,12 +485,16 @@ export component MainWindow inherits Window {
     preferred-height: 780px;
     min-width: 720px;
     min-height: 520px;
-    background: #0b0d12;
+    background: Theme.bg;
 
     // Responsive breakpoints
     property <bool> is-compact: root.width < 920px;
     property <bool> is-medium: root.width < 1120px;
     property <bool> detail-fullscreen: root.width < 1080px;
+    property <bool> sidebar-compact:
+        Theme.sidebar-mode == "compact" ? true :
+        Theme.sidebar-mode == "expanded" ? (root.width < 760px) :
+        root.is-compact;
     property <length> pad: is-compact ? 12px : 20px;
 
     // Navigation & global state
@@ -212,6 +503,7 @@ export component MainWindow inherits Window {
     in-out property <float> progress-value: 0.0;
     in-out property <bool> progress-visible: false;
     in-out property <string> active-account-label: "No account";
+    in-out property <string> active-username: "";
     in-out property <bool> game-running: false;
 
     // Instances tab
@@ -280,6 +572,8 @@ export component MainWindow inherits Window {
     in-out property <int> cfg-min-ram: 1024;
     in-out property <int> cfg-max-ram: 4096;
     in-out property <string> cfg-jvm-args: "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions";
+    in-out property <bool> cfg-show-console-on-launch: false;
+    in-out property <bool> cfg-close-on-launch: false;
     in-out property <bool> show-advanced-settings: false;
     in-out property <string> cfg-ms-client-id: "";
     in-out property <string> cfg-cf-api-key: "";
@@ -312,6 +606,7 @@ export component MainWindow inherits Window {
     callback add-offline-account(string);
     callback start-ms-login();
     callback open-url(string);
+    callback copy-text(string);
     callback set-active-account(string);
     callback remove-account(string);
 
@@ -320,6 +615,7 @@ export component MainWindow inherits Window {
     callback rescan-java();
     callback select-detected-java(string);
     callback save-settings(string, int, int, string, string, string, string);
+    callback save-appearance(string, string, bool, string, string, bool, bool, bool);
     callback open-data-folder();
 
     pure function loader-color(loader: string) -> color {
@@ -345,14 +641,14 @@ export component MainWindow inherits Window {
 
             // ===== ADAPTIVE LEFT NAVIGATION RAIL =====
             Rectangle {
-                width: root.is-compact ? 64px : 212px;
-                background: #10131b;
+                width: root.sidebar-compact ? 64px : 212px;
+                background: Theme.sidebar-bg;
                 border-width: 1px;
-                border-color: #1c2230;
+                border-color: Theme.divider;
                 clip: true;
 
                 VerticalLayout {
-                    padding: root.is-compact ? 10px : 14px;
+                    padding: root.sidebar-compact ? 10px : 14px;
                     spacing: 8px;
                     alignment: space-between;
 
@@ -361,9 +657,9 @@ export component MainWindow inherits Window {
 
                         // Brand Header
                         HorizontalLayout {
-                            spacing: root.is-compact ? 0px : 10px;
-                            padding-left: root.is-compact ? 0px : 4px;
-                            alignment: root.is-compact ? center : start;
+                            spacing: root.sidebar-compact ? 0px : 10px;
+                            padding-left: root.sidebar-compact ? 0px : 4px;
+                            alignment: root.sidebar-compact ? center : start;
 
                             VerticalLayout {
                                 alignment: center;
@@ -373,34 +669,34 @@ export component MainWindow inherits Window {
                                     height: 36px;
                                 }
                             }
-                            if !root.is-compact: VerticalLayout {
+                            if !root.sidebar-compact: VerticalLayout {
                                 alignment: center;
                                 min-width: 0px;
                                 horizontal-stretch: 1;
-                                Text { text: "RedLaunch"; color: #f8fafc; font-size: 16px; font-weight: 800; overflow: elide; }
-                                Text { text: "Rust MC Launcher"; color: #94a3b8; font-size: 11px; overflow: elide; }
+                                Text { text: "RedLaunch"; color: Theme.text-primary; font-size: 16px; font-weight: 800; overflow: elide; }
+                                Text { text: "Rust MC Launcher"; color: Theme.text-muted; font-size: 11px; overflow: elide; }
                             }
                         }
 
-                        Rectangle { height: 1px; background: #1e2433; }
+                        Rectangle { height: 1px; background: Theme.divider; }
 
                         VerticalLayout {
                             spacing: 4px;
-                            SideNavItem { compact: root.is-compact; nav-icon: @image-url("icons/instances.svg"); label: "Instances"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
-                            SideNavItem { compact: root.is-compact; nav-icon: @image-url("icons/discover.svg"); label: "Discover & Reviews"; active: root.active-tab == 1; clicked => { root.active-tab = 1; } }
-                            SideNavItem { compact: root.is-compact; nav-icon: @image-url("icons/accounts.svg"); label: "Accounts"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
-                            SideNavItem { compact: root.is-compact; nav-icon: @image-url("icons/console.svg"); label: "Console"; active: root.active-tab == 3; clicked => { root.active-tab = 3; } }
-                            SideNavItem { compact: root.is-compact; nav-icon: @image-url("icons/settings.svg"); label: "Settings"; active: root.active-tab == 4; clicked => { root.active-tab = 4; } }
+                            SideNavItem { compact: root.sidebar-compact; nav-icon: @image-url("icons/instances.svg"); label: "Instances"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
+                            SideNavItem { compact: root.sidebar-compact; nav-icon: @image-url("icons/discover.svg"); label: "Discover & Reviews"; active: root.active-tab == 1; clicked => { root.active-tab = 1; } }
+                            SideNavItem { compact: root.sidebar-compact; nav-icon: @image-url("icons/accounts.svg"); label: "Accounts"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
+                            SideNavItem { compact: root.sidebar-compact; nav-icon: @image-url("icons/console.svg"); label: "Console"; active: root.active-tab == 3; clicked => { root.active-tab = 3; } }
+                            SideNavItem { compact: root.sidebar-compact; nav-icon: @image-url("icons/settings.svg"); label: "Settings & Themes"; active: root.active-tab == 4; clicked => { root.active-tab = 4; } }
                         }
                     }
 
                     // Active Account Footer Pill
                     Rectangle {
-                        height: root.is-compact ? 42px : 56px;
-                        border-radius: 10px;
-                        background: #161b26;
+                        height: root.sidebar-compact ? 42px : 56px;
+                        border-radius: Theme.btn-radius;
+                        background: Theme.card-bg;
                         border-width: 1px;
-                        border-color: #262f42;
+                        border-color: Theme.border;
                         clip: true;
 
                         TouchArea {
@@ -408,7 +704,7 @@ export component MainWindow inherits Window {
                             clicked => { root.active-tab = 2; }
                         }
 
-                        if root.is-compact: HorizontalLayout {
+                        if root.sidebar-compact: HorizontalLayout {
                             alignment: center;
                             VerticalLayout {
                                 alignment: center;
@@ -416,17 +712,17 @@ export component MainWindow inherits Window {
                                     source: @image-url("icons/accounts.svg");
                                     width: 18px;
                                     height: 18px;
-                                    colorize: #ef4444;
+                                    colorize: Theme.accent;
                                 }
                             }
                         }
 
-                        if !root.is-compact: VerticalLayout {
+                        if !root.sidebar-compact: VerticalLayout {
                             padding: 10px;
                             alignment: center;
                             spacing: 2px;
-                            Text { text: "ACTIVE ACCOUNT"; color: #ef4444; font-size: 10px; font-weight: 800; overflow: elide; }
-                            Text { text: root.active-account-label; color: #f1f5f9; font-size: 12px; font-weight: 600; overflow: elide; }
+                            Text { text: "ACTIVE ACCOUNT"; color: Theme.accent; font-size: 10px; font-weight: 800; overflow: elide; }
+                            Text { text: root.active-account-label; color: Theme.text-primary; font-size: 12px; font-weight: 600; overflow: elide; }
                         }
                     }
                 }
@@ -444,7 +740,59 @@ export component MainWindow inherits Window {
                     padding: root.pad;
                     spacing: 12px;
 
-                    // Responsive Header Bar (never collides on narrow windows)
+                    // Optional Friendly Welcome Banner
+                    if Theme.show-welcome-banner && !root.show-mods-panel && !root.show-new-instance && !root.show-edit-instance: Rectangle {
+                        border-radius: Theme.radius;
+                        background: Theme.card-selected;
+                        border-width: 1px;
+                        border-color: Theme.accent;
+                        clip: true;
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 14px;
+                            padding-top: 11px;
+                            padding-bottom: 11px;
+                            spacing: 12px;
+                            alignment: space-between;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                spacing: 2px;
+                                Text {
+                                    text: root.active-username != ""
+                                        ? "Welcome back, " + root.active-username + "!"
+                                        : "Welcome to RedLaunch!";
+                                    color: Theme.text-primary;
+                                    font-size: 15px;
+                                    font-weight: 800;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.instances.length + " instance(s) ready  •  Theme: " + Theme.theme-label + "  •  Double-click any card to play";
+                                    color: Theme.text-muted;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: center;
+                                ActionButton {
+                                    label: root.is-compact ? "Themes" : "Customize Look";
+                                    btn-icon: @image-url("icons/sliders.svg");
+                                    has-icon: true;
+                                    height: 32px;
+                                    width: root.is-compact ? 96px : 144px;
+                                    clicked => { root.active-tab = 4; }
+                                }
+                            }
+                        }
+                    }
+
+                    // Responsive Header Bar
                     VerticalLayout {
                         spacing: 8px;
 
@@ -456,10 +804,10 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 1;
                                 min-width: 0px;
                                 spacing: 2px;
-                                Text { text: "Instances"; color: #f8fafc; font-size: 21px; font-weight: 800; overflow: elide; }
-                                if !root.is-compact: Text {
+                                Text { text: "Instances"; color: Theme.text-primary; font-size: 21px; font-weight: 800; overflow: elide; }
+                                if !root.is-compact && !Theme.show-welcome-banner: Text {
                                     text: "Double-click any instance to launch • Isolated .minecraft per instance";
-                                    color: #64748b;
+                                    color: Theme.text-dim;
                                     font-size: 12px;
                                     overflow: elide;
                                 }
@@ -478,9 +826,10 @@ export component MainWindow inherits Window {
                                     label: root.show-new-instance ? "Close" : (root.is-compact ? "New" : "New Instance");
                                     btn-icon: @image-url("icons/plus.svg");
                                     has-icon: !root.show-new-instance;
-                                    bg: #dc2626;
-                                    bg-hover: #ef4444;
-                                    border: #f87171;
+                                    bg: Theme.accent-strong;
+                                    bg-hover: Theme.accent-hover;
+                                    fg: Theme.accent-fg;
+                                    border: Theme.accent;
                                     width: root.is-compact ? 88px : 134px;
                                     clicked => {
                                         root.show-new-instance = !root.show-new-instance;
@@ -510,7 +859,7 @@ export component MainWindow inherits Window {
                     // Blocked Mods Helper Banner
                     if root.blocked-mods.length > 0: Rectangle {
                         background: #2b1616;
-                        border-radius: 10px;
+                        border-radius: Theme.radius;
                         border-width: 1px;
                         border-color: #ef4444;
 
@@ -543,15 +892,15 @@ export component MainWindow inherits Window {
 
                     // Inline New Instance Drawer
                     if root.show-new-instance: Rectangle {
-                        background: #131722;
-                        border-radius: 12px;
+                        background: Theme.card-bg;
+                        border-radius: Theme.radius;
                         border-width: 1px;
-                        border-color: #2b3548;
+                        border-color: Theme.border;
 
                         VerticalLayout {
                             padding: 14px;
                             spacing: 10px;
-                            Text { text: "Create New Instance"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                            Text { text: "Create New Instance"; color: Theme.text-primary; font-size: 15px; font-weight: 700; }
 
                             HorizontalLayout {
                                 spacing: 10px;
@@ -559,14 +908,14 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 2;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Instance Name"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Instance Name"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.new-inst-name; placeholder-text: "e.g. Survival 1.21.4"; }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Group"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Group"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.new-inst-group; placeholder-text: "Default"; }
                                 }
                             }
@@ -577,14 +926,14 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Minecraft Version"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Minecraft Version"; color: Theme.text-muted; font-size: 12px; }
                                     ComboBox { model: root.mc-versions; current-value <=> root.new-inst-mc-version; }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Mod Loader"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Mod Loader"; color: Theme.text-muted; font-size: 12px; }
                                     ComboBox {
                                         model: ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "LiteLoader"];
                                         current-value <=> root.new-inst-loader;
@@ -608,6 +957,7 @@ export component MainWindow inherits Window {
                                         bg: #10b981;
                                         bg-hover: #34d399;
                                         fg: #052e16;
+                                        border: #10b981;
                                         width: 112px;
                                         clicked => {
                                             root.create-instance(
@@ -625,15 +975,15 @@ export component MainWindow inherits Window {
 
                     // Inline Per-Instance Settings Editor
                     if root.show-edit-instance: Rectangle {
-                        background: #131722;
-                        border-radius: 12px;
+                        background: Theme.card-bg;
+                        border-radius: Theme.radius;
                         border-width: 1px;
-                        border-color: #2b3548;
+                        border-color: Theme.border;
 
                         VerticalLayout {
                             padding: 14px;
                             spacing: 10px;
-                            Text { text: "Edit Instance Settings"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                            Text { text: "Edit Instance Settings"; color: Theme.text-primary; font-size: 15px; font-weight: 700; }
 
                             HorizontalLayout {
                                 spacing: 10px;
@@ -641,14 +991,14 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 2;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Name"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Name"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.edit-inst-name; }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Group"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Group"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.edit-inst-group; }
                                 }
                             }
@@ -659,27 +1009,27 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Min RAM (MB)"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Min RAM (MB)"; color: Theme.text-muted; font-size: 12px; }
                                     SpinBox { minimum: 512; maximum: 32768; value <=> root.edit-inst-min-ram; }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
                                     spacing: 4px;
-                                    Text { text: "Max RAM (MB)"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Max RAM (MB)"; color: Theme.text-muted; font-size: 12px; }
                                     SpinBox { minimum: 1024; maximum: 65536; value <=> root.edit-inst-max-ram; }
                                 }
                             }
 
                             VerticalLayout {
                                 spacing: 4px;
-                                Text { text: "Java Override (blank = global/auto)"; color: #94a3b8; font-size: 12px; }
+                                Text { text: "Java Override (blank = global/auto)"; color: Theme.text-muted; font-size: 12px; }
                                 LineEdit { text <=> root.edit-inst-java; placeholder-text: "Use global default"; }
                             }
 
                             VerticalLayout {
                                 spacing: 4px;
-                                Text { text: "Custom JVM Arguments (blank = global default)"; color: #94a3b8; font-size: 12px; }
+                                Text { text: "Custom JVM Arguments (blank = global default)"; color: Theme.text-muted; font-size: 12px; }
                                 LineEdit { text <=> root.edit-inst-jvm-args; placeholder-text: "Use global JVM args"; }
                             }
 
@@ -692,6 +1042,7 @@ export component MainWindow inherits Window {
                                     bg: #10b981;
                                     bg-hover: #34d399;
                                     fg: #052e16;
+                                    border: #10b981;
                                     width: 112px;
                                     clicked => {
                                         root.save-edit-instance(
@@ -710,10 +1061,10 @@ export component MainWindow inherits Window {
 
                     // Inline Instance / Modpack Content Editor
                     if root.show-mods-panel: Rectangle {
-                        background: #131722;
-                        border-radius: 12px;
+                        background: Theme.card-bg;
+                        border-radius: Theme.radius;
                         border-width: 1px;
-                        border-color: #2b3548;
+                        border-color: Theme.border;
                         vertical-stretch: 1;
                         min-height: 0px;
 
@@ -726,7 +1077,7 @@ export component MainWindow inherits Window {
                                 alignment: space-between;
                                 Text {
                                     text: "Content • " + root.active-content-tab;
-                                    color: #f8fafc;
+                                    color: Theme.text-primary;
                                     font-size: 15px;
                                     font-weight: 700;
                                     vertical-alignment: center;
@@ -740,8 +1091,10 @@ export component MainWindow inherits Window {
                                         label: root.is-compact ? "Add" : "+ Add " + root.active-content-tab;
                                         btn-icon: @image-url("icons/plus.svg");
                                         has-icon: root.is-compact;
-                                        bg: #dc2626;
-                                        bg-hover: #ef4444;
+                                        bg: Theme.accent-strong;
+                                        bg-hover: Theme.accent-hover;
+                                        fg: Theme.accent-fg;
+                                        border: Theme.accent;
                                         height: 32px;
                                         width: root.is-compact ? 74px : 162px;
                                         clicked => {
@@ -768,32 +1121,36 @@ export component MainWindow inherits Window {
                                 spacing: 6px;
                                 ActionButton {
                                     label: "Mods";
-                                    bg: root.active-content-tab == "Mods" ? #dc2626 : #1a202e;
-                                    bg-hover: root.active-content-tab == "Mods" ? #ef4444 : #252e42;
+                                    bg: root.active-content-tab == "Mods" ? Theme.accent-strong : Theme.btn-bg;
+                                    bg-hover: root.active-content-tab == "Mods" ? Theme.accent-hover : Theme.btn-hover;
+                                    fg: root.active-content-tab == "Mods" ? Theme.accent-fg : Theme.text-primary;
                                     height: 30px;
                                     horizontal-stretch: 1;
                                     clicked => { root.active-content-tab = "Mods"; root.load-content-for-selected("Mods"); }
                                 }
                                 ActionButton {
                                     label: root.is-compact ? "Packs" : "Resource Packs";
-                                    bg: root.active-content-tab == "Resource Packs" ? #dc2626 : #1a202e;
-                                    bg-hover: root.active-content-tab == "Resource Packs" ? #ef4444 : #252e42;
+                                    bg: root.active-content-tab == "Resource Packs" ? Theme.accent-strong : Theme.btn-bg;
+                                    bg-hover: root.active-content-tab == "Resource Packs" ? Theme.accent-hover : Theme.btn-hover;
+                                    fg: root.active-content-tab == "Resource Packs" ? Theme.accent-fg : Theme.text-primary;
                                     height: 30px;
                                     horizontal-stretch: 1;
                                     clicked => { root.active-content-tab = "Resource Packs"; root.load-content-for-selected("Resource Packs"); }
                                 }
                                 ActionButton {
                                     label: root.is-compact ? "Shaders" : "Shader Packs";
-                                    bg: root.active-content-tab == "Shader Packs" ? #dc2626 : #1a202e;
-                                    bg-hover: root.active-content-tab == "Shader Packs" ? #ef4444 : #252e42;
+                                    bg: root.active-content-tab == "Shader Packs" ? Theme.accent-strong : Theme.btn-bg;
+                                    bg-hover: root.active-content-tab == "Shader Packs" ? Theme.accent-hover : Theme.btn-hover;
+                                    fg: root.active-content-tab == "Shader Packs" ? Theme.accent-fg : Theme.text-primary;
                                     height: 30px;
                                     horizontal-stretch: 1;
                                     clicked => { root.active-content-tab = "Shader Packs"; root.load-content-for-selected("Shader Packs"); }
                                 }
                                 ActionButton {
                                     label: "Worlds";
-                                    bg: root.active-content-tab == "Worlds" ? #dc2626 : #1a202e;
-                                    bg-hover: root.active-content-tab == "Worlds" ? #ef4444 : #252e42;
+                                    bg: root.active-content-tab == "Worlds" ? Theme.accent-strong : Theme.btn-bg;
+                                    bg-hover: root.active-content-tab == "Worlds" ? Theme.accent-hover : Theme.btn-hover;
+                                    fg: root.active-content-tab == "Worlds" ? Theme.accent-fg : Theme.text-primary;
                                     height: 30px;
                                     horizontal-stretch: 1;
                                     clicked => { root.active-content-tab = "Worlds"; root.load-content-for-selected("Worlds"); }
@@ -802,7 +1159,7 @@ export component MainWindow inherits Window {
 
                             if root.installed-mods.length == 0: Text {
                                 text: "No items in " + root.active-content-tab + " yet. Click '+ Add' above or open the folder to drop files manually.";
-                                color: #94a3b8;
+                                color: Theme.text-muted;
                                 font-size: 13px;
                                 wrap: word-wrap;
                             }
@@ -814,10 +1171,10 @@ export component MainWindow inherits Window {
                                     alignment: start;
                                     for m in root.installed-mods: Rectangle {
                                         height: 44px;
-                                        border-radius: 8px;
-                                        background: #1a2030;
+                                        border-radius: Theme.btn-radius;
+                                        background: Theme.tile-bg;
                                         border-width: 1px;
-                                        border-color: #252e42;
+                                        border-color: Theme.border;
 
                                         HorizontalLayout {
                                             padding-left: 12px;
@@ -840,7 +1197,7 @@ export component MainWindow inherits Window {
                                                 }
                                                 Text {
                                                     text: m.file-name;
-                                                    color: m.enabled ? #f1f5f9 : #64748b;
+                                                    color: m.enabled ? Theme.text-primary : Theme.text-dim;
                                                     font-size: 13px;
                                                     vertical-alignment: center;
                                                     horizontal-stretch: 1;
@@ -852,7 +1209,7 @@ export component MainWindow inherits Window {
                                             HorizontalLayout {
                                                 spacing: 6px;
                                                 alignment: center;
-                                                if !root.is-compact: Text { text: m.size-label; color: #64748b; font-size: 12px; vertical-alignment: center; }
+                                                if !root.is-compact: Text { text: m.size-label; color: Theme.text-dim; font-size: 12px; vertical-alignment: center; }
                                                 if root.active-content-tab != "Worlds": ActionButton {
                                                     label: m.enabled ? "Off" : "On";
                                                     width: 52px;
@@ -866,6 +1223,7 @@ export component MainWindow inherits Window {
                                                     bg: #3b151a;
                                                     bg-hover: #991b1b;
                                                     fg: #fca5a5;
+                                                    border: #7f1d1d;
                                                     width: 34px;
                                                     height: 28px;
                                                     clicked => { root.delete-content-item(root.active-content-tab, m.file-name); }
@@ -878,23 +1236,23 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // Instances list
+                    // Instances list (adapts to Cozy vs Compact card density!)
                     if !root.show-mods-panel: ScrollView {
                         vertical-stretch: 1;
                         min-height: 0px;
                         VerticalLayout {
-                            spacing: 10px;
+                            spacing: Theme.compact-cards ? 6px : 10px;
                             alignment: start;
 
                             if root.instances.length == 0: Rectangle {
                                 height: 140px;
-                                border-radius: 12px;
-                                background: #131722;
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
                                 border-width: 1px;
-                                border-color: #202838;
+                                border-color: Theme.border;
                                 Text {
                                     text: "Welcome to RedLaunch!\nClick 'New Instance' above or browse modpacks in 'Discover & Reviews'.";
-                                    color: #94a3b8;
+                                    color: Theme.text-muted;
                                     font-size: 14px;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -903,11 +1261,11 @@ export component MainWindow inherits Window {
                             }
 
                             for inst[idx] in root.instances: Rectangle {
-                                height: 70px;
-                                border-radius: 12px;
-                                background: idx == root.selected-instance-index ? #21161d : (card-touch.has-hover ? #161b28 : #121620);
+                                height: Theme.compact-cards ? 52px : 72px;
+                                border-radius: Theme.radius;
+                                background: idx == root.selected-instance-index ? Theme.card-selected : (card-touch.has-hover ? Theme.card-hover : Theme.card-bg);
                                 border-width: idx == root.selected-instance-index ? 2px : 1px;
-                                border-color: idx == root.selected-instance-index ? #ef4444 : #202838;
+                                border-color: idx == root.selected-instance-index ? Theme.accent : Theme.border;
                                 clip: true;
 
                                 card-touch := TouchArea {
@@ -920,8 +1278,8 @@ export component MainWindow inherits Window {
                                 }
 
                                 HorizontalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
+                                    padding-left: Theme.compact-cards ? 11px : 14px;
+                                    padding-right: Theme.compact-cards ? 11px : 14px;
                                     spacing: 12px;
                                     alignment: space-between;
 
@@ -933,18 +1291,18 @@ export component MainWindow inherits Window {
                                         VerticalLayout {
                                             alignment: center;
                                             Rectangle {
-                                                width: 44px;
-                                                height: 44px;
-                                                border-radius: 10px;
-                                                background: #1a2030;
+                                                width: Theme.compact-cards ? 34px : 44px;
+                                                height: Theme.compact-cards ? 34px : 44px;
+                                                border-radius: Theme.btn-radius;
+                                                background: Theme.tile-bg;
                                                 border-width: 1px;
                                                 border-color: root.loader-color(inst.loader);
                                                 clip: true;
 
                                                 if inst.has-icon: Image {
                                                     source: inst.icon;
-                                                    width: 44px;
-                                                    height: 44px;
+                                                    width: parent.width;
+                                                    height: parent.height;
                                                     image-fit: cover;
                                                 }
                                                 if !inst.has-icon: HorizontalLayout {
@@ -953,8 +1311,8 @@ export component MainWindow inherits Window {
                                                         alignment: center;
                                                         Image {
                                                             source: @image-url("icons/cube.svg");
-                                                            width: 22px;
-                                                            height: 22px;
+                                                            width: Theme.compact-cards ? 18px : 22px;
+                                                            height: Theme.compact-cards ? 18px : 22px;
                                                             colorize: root.loader-color(inst.loader);
                                                         }
                                                     }
@@ -966,12 +1324,12 @@ export component MainWindow inherits Window {
                                             alignment: center;
                                             horizontal-stretch: 1;
                                             min-width: 0px;
-                                            spacing: 3px;
-                                            Text { text: inst.name; color: #f8fafc; font-size: 15px; font-weight: 700; overflow: elide; }
+                                            spacing: Theme.compact-cards ? 1px : 3px;
+                                            Text { text: inst.name; color: Theme.text-primary; font-size: Theme.compact-cards ? 14px : 15px; font-weight: 700; overflow: elide; }
                                             Text {
                                                 text: inst.group + "  •  MC " + inst.mc-version;
-                                                color: #94a3b8;
-                                                font-size: 12px;
+                                                color: Theme.text-muted;
+                                                font-size: Theme.compact-cards ? 11px : 12px;
                                                 overflow: elide;
                                             }
                                         }
@@ -980,9 +1338,9 @@ export component MainWindow inherits Window {
                                     VerticalLayout {
                                         alignment: center;
                                         Rectangle {
-                                            height: 26px;
+                                            height: Theme.compact-cards ? 22px : 26px;
                                             border-radius: 13px;
-                                            background: #1a2030;
+                                            background: Theme.tile-bg;
                                             border-width: 1px;
                                             border-color: root.loader-color(inst.loader);
                                             HorizontalLayout {
@@ -1007,9 +1365,9 @@ export component MainWindow inherits Window {
                 // Adaptive Scrollable Right Inspector Sidebar
                 Rectangle {
                     width: root.is-compact ? 212px : (root.is-medium ? 236px : 262px);
-                    background: #10131b;
+                    background: Theme.sidebar-bg;
                     border-width: 1px;
-                    border-color: #1c2230;
+                    border-color: Theme.divider;
                     clip: true;
 
                     ScrollView {
@@ -1018,13 +1376,13 @@ export component MainWindow inherits Window {
                             spacing: 9px;
                             alignment: start;
 
-                            Text { text: "SELECTED INSTANCE"; color: #ef4444; font-size: 10px; font-weight: 800; }
+                            Text { text: "SELECTED INSTANCE"; color: Theme.accent; font-size: 10px; font-weight: 800; }
 
                             Text {
                                 text: root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length
                                     ? root.instances[root.selected-instance-index].name
                                     : "None selected";
-                                color: #f8fafc;
+                                color: Theme.text-primary;
                                 font-size: 16px;
                                 font-weight: 800;
                                 wrap: word-wrap;
@@ -1032,7 +1390,7 @@ export component MainWindow inherits Window {
 
                             if root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length: Text {
                                 text: "MC " + root.instances[root.selected-instance-index].mc-version + " • " + root.instances[root.selected-instance-index].loader;
-                                color: #94a3b8;
+                                color: Theme.text-muted;
                                 font-size: 12px;
                                 overflow: elide;
                             }
@@ -1058,6 +1416,8 @@ export component MainWindow inherits Window {
                                 has-icon: true;
                                 bg: #dc2626;
                                 bg-hover: #ef4444;
+                                fg: #ffffff;
+                                border: #ef4444;
                                 height: 42px;
                                 clicked => { root.kill-game(); }
                             }
@@ -1137,7 +1497,6 @@ export component MainWindow inherits Window {
                 min-width: 0px;
                 spacing: 0px;
 
-                // Catalog List (hidden when detail is fullscreen on narrow windows)
                 if !(root.show-project-detail && root.detail-fullscreen): VerticalLayout {
                     horizontal-stretch: 1;
                     min-width: 0px;
@@ -1146,16 +1505,15 @@ export component MainWindow inherits Window {
 
                     VerticalLayout {
                         spacing: 2px;
-                        Text { text: "Discover Modpacks & Mods"; color: #f8fafc; font-size: 21px; font-weight: 800; overflow: elide; }
+                        Text { text: "Discover Modpacks & Mods"; color: Theme.text-primary; font-size: 21px; font-weight: 800; overflow: elide; }
                         Text {
                             text: "Modrinth, CurseForge, FTB, ATLauncher & Technic • Click any item for details & user reviews";
-                            color: #64748b;
+                            color: Theme.text-dim;
                             font-size: 12px;
                             overflow: elide;
                         }
                     }
 
-                    // Adaptive Search Controls (2 clean rows when compact, 1 row when wide)
                     VerticalLayout {
                         spacing: 8px;
                         HorizontalLayout {
@@ -1181,9 +1539,10 @@ export component MainWindow inherits Window {
                                 label: "Search";
                                 btn-icon: @image-url("icons/search.svg");
                                 has-icon: true;
-                                bg: #dc2626;
-                                bg-hover: #ef4444;
-                                border: #f87171;
+                                bg: Theme.accent-strong;
+                                bg-hover: Theme.accent-hover;
+                                fg: Theme.accent-fg;
+                                border: Theme.accent;
                                 width: 102px;
                                 clicked => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
                             }
@@ -1202,9 +1561,10 @@ export component MainWindow inherits Window {
                                 label: "Search";
                                 btn-icon: @image-url("icons/search.svg");
                                 has-icon: true;
-                                bg: #dc2626;
-                                bg-hover: #ef4444;
-                                border: #f87171;
+                                bg: Theme.accent-strong;
+                                bg-hover: Theme.accent-hover;
+                                fg: Theme.accent-fg;
+                                border: Theme.accent;
                                 width: 96px;
                                 clicked => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
                             }
@@ -1220,13 +1580,13 @@ export component MainWindow inherits Window {
 
                             if root.catalog-items.length == 0: Rectangle {
                                 height: 110px;
-                                border-radius: 12px;
-                                background: #131722;
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
                                 border-width: 1px;
-                                border-color: #202838;
+                                border-color: Theme.border;
                                 Text {
                                     text: "Pick a provider above and click Search to explore modpacks & mods.";
-                                    color: #94a3b8;
+                                    color: Theme.text-muted;
                                     font-size: 13px;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -1236,10 +1596,10 @@ export component MainWindow inherits Window {
 
                             for item in root.catalog-items: Rectangle {
                                 min-height: 82px;
-                                border-radius: 12px;
-                                background: (root.show-project-detail && root.detail-id == item.id && root.detail-provider == item.provider) ? #21161d : #131722;
+                                border-radius: Theme.radius;
+                                background: (root.show-project-detail && root.detail-id == item.id && root.detail-provider == item.provider) ? Theme.card-selected : Theme.card-bg;
                                 border-width: (root.show-project-detail && root.detail-id == item.id && root.detail-provider == item.provider) ? 2px : 1px;
-                                border-color: (root.show-project-detail && root.detail-id == item.id && root.detail-provider == item.provider) ? #ef4444 : #202838;
+                                border-color: (root.show-project-detail && root.detail-id == item.id && root.detail-provider == item.provider) ? Theme.accent : Theme.border;
                                 clip: true;
 
                                 HorizontalLayout {
@@ -1252,10 +1612,10 @@ export component MainWindow inherits Window {
                                         Rectangle {
                                             width: 52px;
                                             height: 52px;
-                                            border-radius: 10px;
-                                            background: #1a2030;
+                                            border-radius: Theme.btn-radius;
+                                            background: Theme.tile-bg;
                                             border-width: 1px;
-                                            border-color: #263044;
+                                            border-color: Theme.border;
                                             clip: true;
 
                                             if item.has-icon: Image {
@@ -1272,7 +1632,7 @@ export component MainWindow inherits Window {
                                                         source: @image-url("icons/cube.svg");
                                                         width: 24px;
                                                         height: 24px;
-                                                        colorize: #ef4444;
+                                                        colorize: Theme.accent;
                                                     }
                                                 }
                                             }
@@ -1284,14 +1644,14 @@ export component MainWindow inherits Window {
                                         min-width: 0px;
                                         alignment: center;
                                         spacing: 3px;
-                                        Text { text: item.title; color: #f8fafc; font-size: 15px; font-weight: 700; overflow: elide; }
+                                        Text { text: item.title; color: Theme.text-primary; font-size: 15px; font-weight: 700; overflow: elide; }
                                         Text {
                                             text: "by " + item.author + "  •  " + item.provider + "  •  " + item.downloads + " dl";
-                                            color: #64748b;
+                                            color: Theme.text-dim;
                                             font-size: 11px;
                                             overflow: elide;
                                         }
-                                        Text { text: item.description; color: #cbd5e1; font-size: 12px; wrap: word-wrap; }
+                                        Text { text: item.description; color: Theme.text-secondary; font-size: 12px; wrap: word-wrap; }
                                     }
 
                                     VerticalLayout {
@@ -1310,6 +1670,7 @@ export component MainWindow inherits Window {
                                             bg: #10b981;
                                             bg-hover: #34d399;
                                             fg: #052e16;
+                                            border: #10b981;
                                             width: root.is-compact ? 104px : 140px;
                                             height: 30px;
                                             clicked => { root.install-catalog-item(item.provider, item.id, item.content-kind, item.is-modpack); }
@@ -1321,15 +1682,15 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Adaptive Detail & User Reviews Drawer (Side panel on wide, Full-width on compact)
+                // Adaptive Detail & User Reviews Drawer
                 if root.show-project-detail: Rectangle {
                     min-width: root.detail-fullscreen ? 0px : 350px;
                     max-width: root.detail-fullscreen ? 10000px : 440px;
                     preferred-width: root.detail-fullscreen ? root.width : clamp(350px, root.width * 0.34, 440px);
                     horizontal-stretch: root.detail-fullscreen ? 1 : 0;
-                    background: #10131b;
+                    background: Theme.sidebar-bg;
                     border-width: 1px;
-                    border-color: #1c2230;
+                    border-color: Theme.divider;
                     clip: true;
 
                     ScrollView {
@@ -1343,7 +1704,7 @@ export component MainWindow inherits Window {
                                 alignment: space-between;
                                 Text {
                                     text: root.detail-provider + " DETAILS";
-                                    color: #ef4444;
+                                    color: Theme.accent;
                                     font-size: 11px;
                                     font-weight: 800;
                                     vertical-alignment: center;
@@ -1359,12 +1720,12 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            Text { text: root.detail-title; color: #f8fafc; font-size: 19px; font-weight: 800; wrap: word-wrap; }
-                            Text { text: root.detail-stats; color: #94a3b8; font-size: 12px; wrap: word-wrap; }
+                            Text { text: root.detail-title; color: Theme.text-primary; font-size: 19px; font-weight: 800; wrap: word-wrap; }
+                            Text { text: root.detail-stats; color: Theme.text-muted; font-size: 12px; wrap: word-wrap; }
 
                             if root.detail-versions != "": Text {
                                 text: root.detail-versions;
-                                color: #cbd5e1;
+                                color: Theme.text-secondary;
                                 font-size: 11px;
                                 wrap: word-wrap;
                             }
@@ -1378,6 +1739,7 @@ export component MainWindow inherits Window {
                                     bg: #10b981;
                                     bg-hover: #34d399;
                                     fg: #052e16;
+                                    border: #10b981;
                                     horizontal-stretch: 1;
                                     clicked => { root.install-catalog-item(root.detail-provider, root.detail-id, root.detail-content-kind, root.detail-is-modpack); }
                                 }
@@ -1391,23 +1753,23 @@ export component MainWindow inherits Window {
                             }
 
                             Rectangle {
-                                border-radius: 10px;
-                                background: #151a26;
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
                                 border-width: 1px;
-                                border-color: #222b3d;
+                                border-color: Theme.border;
                                 VerticalLayout {
                                     padding: 12px;
                                     spacing: 6px;
-                                    Text { text: "About"; color: #f8fafc; font-size: 13px; font-weight: 700; }
-                                    Text { text: root.detail-body; color: #cbd5e1; font-size: 12px; wrap: word-wrap; }
+                                    Text { text: "About"; color: Theme.text-primary; font-size: 13px; font-weight: 700; }
+                                    Text { text: root.detail-body; color: Theme.text-secondary; font-size: 12px; wrap: word-wrap; }
                                 }
                             }
 
                             Rectangle {
-                                border-radius: 10px;
-                                background: #151a26;
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
                                 border-width: 1px;
-                                border-color: #222b3d;
+                                border-color: Theme.border;
 
                                 VerticalLayout {
                                     padding: 12px;
@@ -1415,8 +1777,8 @@ export component MainWindow inherits Window {
 
                                     HorizontalLayout {
                                         alignment: space-between;
-                                        Text { text: "User Reviews"; color: #f8fafc; font-size: 14px; font-weight: 800; vertical-alignment: center; }
-                                        Text { text: root.detail-avg-rating; color: #fbbf24; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                                        Text { text: "User Reviews"; color: Theme.text-primary; font-size: 14px; font-weight: 800; vertical-alignment: center; }
+                                        Text { text: root.detail-avg-rating; color: #f59e0b; font-size: 12px; font-weight: 700; vertical-alignment: center; }
                                     }
 
                                     HorizontalLayout {
@@ -1439,8 +1801,10 @@ export component MainWindow inherits Window {
 
                                     ActionButton {
                                         label: "Post Review";
-                                        bg: #dc2626;
-                                        bg-hover: #ef4444;
+                                        bg: Theme.accent-strong;
+                                        bg-hover: Theme.accent-hover;
+                                        fg: Theme.accent-fg;
+                                        border: Theme.accent;
                                         height: 32px;
                                         clicked => {
                                             root.submit-review(root.detail-provider, root.detail-id, root.draft-review-rating, root.draft-review-comment);
@@ -1449,15 +1813,15 @@ export component MainWindow inherits Window {
 
                                     if root.detail-reviews.length == 0: Text {
                                         text: "Be the first to rate and review this pack!";
-                                        color: #64748b;
+                                        color: Theme.text-dim;
                                         font-size: 12px;
                                     }
 
                                     for rev in root.detail-reviews: Rectangle {
-                                        border-radius: 8px;
-                                        background: #1b2232;
+                                        border-radius: Theme.btn-radius;
+                                        background: Theme.tile-bg;
                                         border-width: 1px;
-                                        border-color: #273146;
+                                        border-color: Theme.border;
 
                                         VerticalLayout {
                                             padding: 10px;
@@ -1465,10 +1829,10 @@ export component MainWindow inherits Window {
                                             HorizontalLayout {
                                                 alignment: space-between;
                                                 spacing: 6px;
-                                                Text { text: rev.author; color: #f8fafc; font-size: 12px; font-weight: 700; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
-                                                Text { text: rev.stars-text + "  " + rev.date-label; color: #fbbf24; font-size: 11px; font-weight: 700; }
+                                                Text { text: rev.author; color: Theme.text-primary; font-size: 12px; font-weight: 700; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                                                Text { text: rev.stars-text + "  " + rev.date-label; color: #f59e0b; font-size: 11px; font-weight: 700; }
                                             }
-                                            Text { text: rev.comment; color: #cbd5e1; font-size: 12px; wrap: word-wrap; }
+                                            Text { text: rev.comment; color: Theme.text-secondary; font-size: 12px; wrap: word-wrap; }
                                         }
                                     }
                                 }
@@ -1488,7 +1852,7 @@ export component MainWindow inherits Window {
                     spacing: 14px;
                     alignment: start;
 
-                    Text { text: "Accounts"; color: #f8fafc; font-size: 21px; font-weight: 800; }
+                    Text { text: "Accounts"; color: Theme.text-primary; font-size: 21px; font-weight: 800; }
 
                     // Wide 2-column layout
                     if !root.is-compact: HorizontalLayout {
@@ -1503,13 +1867,13 @@ export component MainWindow inherits Window {
 
                             if root.accounts.length == 0: Rectangle {
                                 height: 96px;
-                                border-radius: 12px;
-                                background: #131722;
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
                                 border-width: 1px;
-                                border-color: #202838;
+                                border-color: Theme.border;
                                 Text {
                                     text: "No accounts saved yet. Sign in with Microsoft or add an Offline profile on the right.";
-                                    color: #94a3b8;
+                                    color: Theme.text-muted;
                                     font-size: 13px;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -1519,10 +1883,10 @@ export component MainWindow inherits Window {
 
                             for acc in root.accounts: Rectangle {
                                 height: 60px;
-                                border-radius: 10px;
-                                background: acc.active ? #21161d : #131722;
-                                border-width: 1px;
-                                border-color: acc.active ? #ef4444 : #202838;
+                                border-radius: Theme.radius;
+                                background: acc.active ? Theme.card-selected : Theme.card-bg;
+                                border-width: acc.active ? 2px : 1px;
+                                border-color: acc.active ? Theme.accent : Theme.border;
 
                                 HorizontalLayout {
                                     padding-left: 14px;
@@ -1535,15 +1899,15 @@ export component MainWindow inherits Window {
                                         horizontal-stretch: 1;
                                         min-width: 0px;
                                         spacing: 2px;
-                                        Text { text: acc.username; color: #f8fafc; font-size: 14px; font-weight: 700; overflow: elide; }
-                                        Text { text: acc.kind + (acc.active ? " • Active" : ""); color: acc.active ? #ef4444 : #64748b; font-size: 11px; overflow: elide; }
+                                        Text { text: acc.username; color: Theme.text-primary; font-size: 14px; font-weight: 700; overflow: elide; }
+                                        Text { text: acc.kind + (acc.active ? " • Active" : ""); color: acc.active ? Theme.accent : Theme.text-dim; font-size: 11px; overflow: elide; }
                                     }
 
                                     HorizontalLayout {
                                         spacing: 8px;
                                         alignment: center;
                                         ActionButton { label: "Use"; width: 64px; height: 30px; enabled: !acc.active; clicked => { root.set-active-account(acc.id); } }
-                                        ActionButton { label: ""; btn-icon: @image-url("icons/trash.svg"); has-icon: true; bg: #3b151a; bg-hover: #991b1b; fg: #fca5a5; width: 36px; height: 30px; clicked => { root.remove-account(acc.id); } }
+                                        ActionButton { label: ""; btn-icon: @image-url("icons/trash.svg"); has-icon: true; bg: #3b151a; bg-hover: #991b1b; fg: #fca5a5; border: #7f1d1d; width: 36px; height: 30px; clicked => { root.remove-account(acc.id); } }
                                     }
                                 }
                             }
@@ -1555,56 +1919,84 @@ export component MainWindow inherits Window {
                             alignment: start;
 
                             Rectangle {
-                                border-radius: 12px;
-                                background: #131722;
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
                                 border-width: 1px;
-                                border-color: #202838;
+                                border-color: Theme.border;
 
                                 VerticalLayout {
                                     padding: 16px;
                                     spacing: 10px;
-                                    Text { text: "Microsoft Account (Official)"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                                    Text { text: "Microsoft Account (Official)"; color: Theme.text-primary; font-size: 15px; font-weight: 700; }
                                     Text {
                                         text: "Sign in securely with your Microsoft account to play official Minecraft servers and Realms.";
-                                        color: #94a3b8;
+                                        color: Theme.text-muted;
                                         font-size: 12px;
                                         wrap: word-wrap;
                                     }
                                     ActionButton {
                                         label: "Sign in with Microsoft";
-                                        bg: #dc2626;
-                                        bg-hover: #ef4444;
-                                        border: #f87171;
+                                        bg: Theme.accent-strong;
+                                        bg-hover: Theme.accent-hover;
+                                        fg: Theme.accent-fg;
+                                        border: Theme.accent;
                                         height: 40px;
                                         clicked => { root.start-ms-login(); }
                                     }
                                     if root.ms-device-code != "": Rectangle {
-                                        border-radius: 8px;
-                                        background: #1c2233;
+                                        border-radius: Theme.btn-radius;
+                                        background: Theme.tile-bg;
                                         border-width: 1px;
-                                        border-color: #ef4444;
+                                        border-color: Theme.accent;
                                         VerticalLayout {
                                             padding: 12px;
-                                            spacing: 6px;
-                                            Text { text: "Code: " + root.ms-device-code; color: #34d399; font-size: 18px; font-weight: 800; }
-                                            Text { text: root.ms-verification-url; color: #93c5fd; font-size: 12px; overflow: elide; }
-                                            ActionButton { label: "Open Browser"; btn-icon: @image-url("icons/external.svg"); has-icon: true; height: 30px; clicked => { root.open-url(root.ms-verification-url); } }
+                                            spacing: 8px;
+                                            Text { text: "Device Code (auto-copied to clipboard):"; color: Theme.text-muted; font-size: 11px; font-weight: 600; }
+                                            LineEdit {
+                                                text: root.ms-device-code;
+                                                read-only: true;
+                                                font-size: 16px;
+                                            }
+                                            Text { text: root.ms-verification-url; color: Theme.accent; font-size: 11px; overflow: elide; }
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                ActionButton {
+                                                    label: "Copy Code";
+                                                    btn-icon: @image-url("icons/copy.svg");
+                                                    has-icon: true;
+                                                    bg: #10b981;
+                                                    bg-hover: #34d399;
+                                                    fg: #052e16;
+                                                    border: #10b981;
+                                                    horizontal-stretch: 1;
+                                                    height: 30px;
+                                                    clicked => { root.copy-text(root.ms-device-code); }
+                                                }
+                                                ActionButton {
+                                                    label: "Open Browser";
+                                                    btn-icon: @image-url("icons/external.svg");
+                                                    has-icon: true;
+                                                    horizontal-stretch: 1;
+                                                    height: 30px;
+                                                    clicked => { root.open-url(root.ms-verification-url); }
+                                                }
+                                            }
                                         }
                                     }
-                                    if root.ms-auth-status != "": Text { text: root.ms-auth-status; color: #fbbf24; font-size: 12px; wrap: word-wrap; }
+                                    if root.ms-auth-status != "": Text { text: root.ms-auth-status; color: #f59e0b; font-size: 12px; wrap: word-wrap; }
                                 }
                             }
 
                             Rectangle {
-                                border-radius: 12px;
-                                background: #131722;
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
                                 border-width: 1px;
-                                border-color: #202838;
+                                border-color: Theme.border;
 
                                 VerticalLayout {
                                     padding: 16px;
                                     spacing: 10px;
-                                    Text { text: "Offline Account (Local / LAN)"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                                    Text { text: "Offline Account (Local / LAN)"; color: Theme.text-primary; font-size: 15px; font-weight: 700; }
                                     LineEdit {
                                         text <=> root.offline-username;
                                         placeholder-text: "Player username";
@@ -1617,6 +2009,7 @@ export component MainWindow inherits Window {
                                         bg: #10b981;
                                         bg-hover: #34d399;
                                         fg: #052e16;
+                                        border: #10b981;
                                         clicked => { root.add-offline-account(root.offline-username); }
                                     }
                                 }
@@ -1630,10 +2023,10 @@ export component MainWindow inherits Window {
 
                         for acc in root.accounts: Rectangle {
                             height: 58px;
-                            border-radius: 10px;
-                            background: acc.active ? #21161d : #131722;
-                            border-width: 1px;
-                            border-color: acc.active ? #ef4444 : #202838;
+                            border-radius: Theme.radius;
+                            background: acc.active ? Theme.card-selected : Theme.card-bg;
+                            border-width: acc.active ? 2px : 1px;
+                            border-color: acc.active ? Theme.accent : Theme.border;
 
                             HorizontalLayout {
                                 padding-left: 12px;
@@ -1645,46 +2038,91 @@ export component MainWindow inherits Window {
                                     alignment: center;
                                     horizontal-stretch: 1;
                                     min-width: 0px;
-                                    Text { text: acc.username; color: #f8fafc; font-size: 14px; font-weight: 700; overflow: elide; }
-                                    Text { text: acc.kind + (acc.active ? " • Active" : ""); color: acc.active ? #ef4444 : #64748b; font-size: 11px; }
+                                    Text { text: acc.username; color: Theme.text-primary; font-size: 14px; font-weight: 700; overflow: elide; }
+                                    Text { text: acc.kind + (acc.active ? " • Active" : ""); color: acc.active ? Theme.accent : Theme.text-dim; font-size: 11px; }
                                 }
                                 HorizontalLayout {
                                     spacing: 6px;
                                     alignment: center;
                                     ActionButton { label: "Use"; width: 58px; height: 30px; enabled: !acc.active; clicked => { root.set-active-account(acc.id); } }
-                                    ActionButton { label: ""; btn-icon: @image-url("icons/trash.svg"); has-icon: true; bg: #3b151a; bg-hover: #991b1b; fg: #fca5a5; width: 34px; height: 30px; clicked => { root.remove-account(acc.id); } }
+                                    ActionButton { label: ""; btn-icon: @image-url("icons/trash.svg"); has-icon: true; bg: #3b151a; bg-hover: #991b1b; fg: #fca5a5; border: #7f1d1d; width: 34px; height: 30px; clicked => { root.remove-account(acc.id); } }
                                 }
                             }
                         }
 
                         Rectangle {
-                            border-radius: 12px;
-                            background: #131722;
+                            border-radius: Theme.radius;
+                            background: Theme.card-bg;
                             border-width: 1px;
-                            border-color: #202838;
+                            border-color: Theme.border;
                             VerticalLayout {
                                 padding: 14px;
                                 spacing: 8px;
-                                Text { text: "Microsoft Account (Official)"; color: #f8fafc; font-size: 15px; font-weight: 700; }
-                                ActionButton { label: "Sign in with Microsoft"; bg: #dc2626; bg-hover: #ef4444; clicked => { root.start-ms-login(); } }
-                                if root.ms-device-code != "": Text { text: "Code: " + root.ms-device-code + " (" + root.ms-verification-url + ")"; color: #34d399; font-size: 13px; wrap: word-wrap; }
-                                if root.ms-auth-status != "": Text { text: root.ms-auth-status; color: #fbbf24; font-size: 12px; wrap: word-wrap; }
+                                Text { text: "Microsoft Account (Official)"; color: Theme.text-primary; font-size: 15px; font-weight: 700; }
+                                ActionButton {
+                                    label: "Sign in with Microsoft";
+                                    bg: Theme.accent-strong;
+                                    bg-hover: Theme.accent-hover;
+                                    fg: Theme.accent-fg;
+                                    border: Theme.accent;
+                                    clicked => { root.start-ms-login(); }
+                                }
+                                if root.ms-device-code != "": Rectangle {
+                                    border-radius: Theme.btn-radius;
+                                    background: Theme.tile-bg;
+                                    border-width: 1px;
+                                    border-color: Theme.accent;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+                                        Text { text: "Device Code (auto-copied to clipboard):"; color: Theme.text-muted; font-size: 11px; }
+                                        LineEdit {
+                                            text: root.ms-device-code;
+                                            read-only: true;
+                                            font-size: 16px;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                label: "Copy Code";
+                                                btn-icon: @image-url("icons/copy.svg");
+                                                has-icon: true;
+                                                bg: #10b981;
+                                                bg-hover: #34d399;
+                                                fg: #052e16;
+                                                border: #10b981;
+                                                horizontal-stretch: 1;
+                                                height: 30px;
+                                                clicked => { root.copy-text(root.ms-device-code); }
+                                            }
+                                            ActionButton {
+                                                label: "Open Browser";
+                                                btn-icon: @image-url("icons/external.svg");
+                                                has-icon: true;
+                                                horizontal-stretch: 1;
+                                                height: 30px;
+                                                clicked => { root.open-url(root.ms-verification-url); }
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.ms-auth-status != "": Text { text: root.ms-auth-status; color: #f59e0b; font-size: 12px; wrap: word-wrap; }
                             }
                         }
 
                         Rectangle {
-                            border-radius: 12px;
-                            background: #131722;
+                            border-radius: Theme.radius;
+                            background: Theme.card-bg;
                             border-width: 1px;
-                            border-color: #202838;
+                            border-color: Theme.border;
                             VerticalLayout {
                                 padding: 14px;
                                 spacing: 8px;
-                                Text { text: "Offline Account"; color: #f8fafc; font-size: 15px; font-weight: 700; }
+                                Text { text: "Offline Account"; color: Theme.text-primary; font-size: 15px; font-weight: 700; }
                                 HorizontalLayout {
                                     spacing: 8px;
                                     LineEdit { horizontal-stretch: 1; text <=> root.offline-username; placeholder-text: "Player username"; accepted => { root.add-offline-account(root.offline-username); } }
-                                    ActionButton { label: "Add"; bg: #10b981; bg-hover: #34d399; fg: #052e16; width: 76px; clicked => { root.add-offline-account(root.offline-username); } }
+                                    ActionButton { label: "Add"; bg: #10b981; bg-hover: #34d399; fg: #052e16; border: #10b981; width: 76px; clicked => { root.add-offline-account(root.offline-username); } }
                                 }
                             }
                         }
@@ -1702,10 +2140,10 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: space-between;
-                    Text { text: "Live Game Console"; color: #f8fafc; font-size: 21px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                    Text { text: "Live Game Console"; color: Theme.text-primary; font-size: 21px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
                     HorizontalLayout {
                         spacing: 8px;
-                        if root.game-running: ActionButton { label: "Kill Game"; btn-icon: @image-url("icons/stop.svg"); has-icon: true; bg: #dc2626; bg-hover: #ef4444; width: 112px; clicked => { root.kill-game(); } }
+                        if root.game-running: ActionButton { label: "Kill Game"; btn-icon: @image-url("icons/stop.svg"); has-icon: true; bg: #dc2626; bg-hover: #ef4444; fg: #ffffff; border: #ef4444; width: 112px; clicked => { root.kill-game(); } }
                         ActionButton { label: "Clear Log"; width: 96px; clicked => { root.clear-console(); } }
                     }
                 }
@@ -1713,10 +2151,10 @@ export component MainWindow inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                     min-height: 0px;
-                    border-radius: 12px;
-                    background: #07090d;
+                    border-radius: Theme.radius;
+                    background: Theme.console-bg;
                     border-width: 1px;
-                    border-color: #1c2230;
+                    border-color: Theme.border;
 
                     ScrollView {
                         VerticalLayout {
@@ -1724,7 +2162,7 @@ export component MainWindow inherits Window {
                             alignment: start;
                             Text {
                                 text: root.console-log;
-                                color: #cbd5e1;
+                                color: Theme.console-fg;
                                 font-family: "Consolas";
                                 font-size: 12px;
                                 wrap: word-wrap;
@@ -1734,7 +2172,7 @@ export component MainWindow inherits Window {
                 }
             }
 
-            // ===== TAB 4: SETTINGS (Responsive max-width container) =====
+            // ===== TAB 4: SETTINGS & PERSONALIZATION =====
             if root.active-tab == 4: ScrollView {
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -1749,13 +2187,332 @@ export component MainWindow inherits Window {
                         spacing: 16px;
                         alignment: start;
 
-                        Text { text: "Settings"; color: #f8fafc; font-size: 21px; font-weight: 800; }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Settings & Personalization"; color: Theme.text-primary; font-size: 21px; font-weight: 800; }
+                            Text { text: "Make RedLaunch feel like home — theme & layout changes apply live and save automatically."; color: Theme.text-muted; font-size: 12px; wrap: word-wrap; }
+                        }
 
+                        // === APPEARANCE & THEMES CARD ===
                         Rectangle {
-                            border-radius: 12px;
-                            background: #131722;
+                            border-radius: Theme.radius;
+                            background: Theme.card-bg;
                             border-width: 1px;
-                            border-color: #202838;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 14px;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    Text { text: "Appearance & Themes"; color: Theme.text-primary; font-size: 16px; font-weight: 800; vertical-alignment: center; }
+                                    Text { text: Theme.theme-label; color: Theme.accent; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                                }
+
+                                // Theme Swatch Grid (Row 1: 4 themes, Row 2: 3 themes)
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        ThemeSwatchCard {
+                                            horizontal-stretch: 1;
+                                            label: "Crimson Dark";
+                                            subtitle: "Signature Red";
+                                            selected: Theme.theme-id == "crimson";
+                                            preview-bg: #0b0d12;
+                                            preview-card: #161c2a;
+                                            preview-accent: #ef4444;
+                                            clicked => {
+                                                Theme.theme-id = "crimson";
+                                                root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch);
+                                            }
+                                        }
+                                        ThemeSwatchCard {
+                                            horizontal-stretch: 1;
+                                            label: "OLED Black";
+                                            subtitle: "Pure Pitch Black";
+                                            selected: Theme.theme-id == "oled";
+                                            preview-bg: #000000;
+                                            preview-card: #0e121b;
+                                            preview-accent: #ef4444;
+                                            clicked => {
+                                                Theme.theme-id = "oled";
+                                                root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch);
+                                            }
+                                        }
+                                        ThemeSwatchCard {
+                                            horizontal-stretch: 1;
+                                            label: "Emerald Craft";
+                                            subtitle: "Deep Forest";
+                                            selected: Theme.theme-id == "emerald";
+                                            preview-bg: #08100d;
+                                            preview-card: #12261f;
+                                            preview-accent: #10b981;
+                                            clicked => {
+                                                Theme.theme-id = "emerald";
+                                                root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch);
+                                            }
+                                        }
+                                        ThemeSwatchCard {
+                                            horizontal-stretch: 1;
+                                            label: "Nord Frost";
+                                            subtitle: "Arctic Slate";
+                                            selected: Theme.theme-id == "nord";
+                                            preview-bg: #191e28;
+                                            preview-card: #2c3547;
+                                            preview-accent: #38bdf8;
+                                            clicked => {
+                                                Theme.theme-id = "nord";
+                                                root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch);
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        ThemeSwatchCard {
+                                            horizontal-stretch: 1;
+                                            label: "Catppuccin";
+                                            subtitle: "Cozy Mocha";
+                                            selected: Theme.theme-id == "catppuccin";
+                                            preview-bg: #181825;
+                                            preview-card: #29293f;
+                                            preview-accent: #c084fc;
+                                            clicked => {
+                                                Theme.theme-id = "catppuccin";
+                                                root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch);
+                                            }
+                                        }
+                                        ThemeSwatchCard {
+                                            horizontal-stretch: 1;
+                                            label: "Sunset Amber";
+                                            subtitle: "Warm Espresso";
+                                            selected: Theme.theme-id == "amber";
+                                            preview-bg: #110d0a;
+                                            preview-card: #261c16;
+                                            preview-accent: #f59e0b;
+                                            clicked => {
+                                                Theme.theme-id = "amber";
+                                                root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch);
+                                            }
+                                        }
+                                        ThemeSwatchCard {
+                                            horizontal-stretch: 1;
+                                            label: "Daylight Clean";
+                                            subtitle: "Crisp Light Mode";
+                                            selected: Theme.theme-id == "daylight";
+                                            preview-bg: #e2e8f0;
+                                            preview-card: #ffffff;
+                                            preview-accent: #dc2626;
+                                            clicked => {
+                                                Theme.theme-id = "daylight";
+                                                root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle { height: 1px; background: Theme.divider; }
+
+                                // Custom Accent Color Picker
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Accent Color"; color: Theme.text-primary; font-size: 13px; font-weight: 700; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        AccentPill {
+                                            label: "Default";
+                                            swatch: Theme.accent;
+                                            selected: Theme.accent-id == "theme";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "theme"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        AccentPill {
+                                            label: "Crimson";
+                                            swatch: #ef4444;
+                                            selected: Theme.accent-id == "crimson";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "crimson"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        AccentPill {
+                                            label: "Emerald";
+                                            swatch: #10b981;
+                                            selected: Theme.accent-id == "emerald";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "emerald"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        AccentPill {
+                                            label: "Ocean";
+                                            swatch: #38bdf8;
+                                            selected: Theme.accent-id == "ocean";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "ocean"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        AccentPill {
+                                            label: "Violet";
+                                            swatch: #a855f7;
+                                            selected: Theme.accent-id == "violet";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "violet"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        AccentPill {
+                                            label: "Amber";
+                                            swatch: #f59e0b;
+                                            selected: Theme.accent-id == "amber";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "amber"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        AccentPill {
+                                            label: "Rose";
+                                            swatch: #f43f5e;
+                                            selected: Theme.accent-id == "rose";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "rose"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        AccentPill {
+                                            label: "Cyan";
+                                            swatch: #06b6d4;
+                                            selected: Theme.accent-id == "cyan";
+                                            horizontal-stretch: 1;
+                                            clicked => { Theme.accent-id = "cyan"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                    }
+                                }
+
+                                Rectangle { height: 1px; background: Theme.divider; }
+
+                                // Layout & Comfort Personalization
+                                HorizontalLayout {
+                                    spacing: 14px;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        spacing: 6px;
+                                        Text { text: "Instance List Density"; color: Theme.text-primary; font-size: 12px; font-weight: 700; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            ActionButton {
+                                                label: "Cozy";
+                                                height: 30px;
+                                                horizontal-stretch: 1;
+                                                bg: !Theme.compact-cards ? Theme.accent-strong : Theme.btn-bg;
+                                                bg-hover: !Theme.compact-cards ? Theme.accent-hover : Theme.btn-hover;
+                                                fg: !Theme.compact-cards ? Theme.accent-fg : Theme.text-primary;
+                                                clicked => { Theme.compact-cards = false; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                            }
+                                            ActionButton {
+                                                label: "Compact";
+                                                height: 30px;
+                                                horizontal-stretch: 1;
+                                                bg: Theme.compact-cards ? Theme.accent-strong : Theme.btn-bg;
+                                                bg-hover: Theme.compact-cards ? Theme.accent-hover : Theme.btn-hover;
+                                                fg: Theme.compact-cards ? Theme.accent-fg : Theme.text-primary;
+                                                clicked => { Theme.compact-cards = true; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                            }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        spacing: 6px;
+                                        Text { text: "Corner Style"; color: Theme.text-primary; font-size: 12px; font-weight: 700; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            ActionButton {
+                                                label: "Sharp";
+                                                height: 30px;
+                                                horizontal-stretch: 1;
+                                                bg: Theme.corner-style == "sharp" ? Theme.accent-strong : Theme.btn-bg;
+                                                bg-hover: Theme.corner-style == "sharp" ? Theme.accent-hover : Theme.btn-hover;
+                                                fg: Theme.corner-style == "sharp" ? Theme.accent-fg : Theme.text-primary;
+                                                clicked => { Theme.corner-style = "sharp"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                            }
+                                            ActionButton {
+                                                label: "Rounded";
+                                                height: 30px;
+                                                horizontal-stretch: 1;
+                                                bg: Theme.corner-style == "rounded" ? Theme.accent-strong : Theme.btn-bg;
+                                                bg-hover: Theme.corner-style == "rounded" ? Theme.accent-hover : Theme.btn-hover;
+                                                fg: Theme.corner-style == "rounded" ? Theme.accent-fg : Theme.text-primary;
+                                                clicked => { Theme.corner-style = "rounded"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                            }
+                                            ActionButton {
+                                                label: "Soft";
+                                                height: 30px;
+                                                horizontal-stretch: 1;
+                                                bg: Theme.corner-style == "soft" ? Theme.accent-strong : Theme.btn-bg;
+                                                bg-hover: Theme.corner-style == "soft" ? Theme.accent-hover : Theme.btn-hover;
+                                                fg: Theme.corner-style == "soft" ? Theme.accent-fg : Theme.text-primary;
+                                                clicked => { Theme.corner-style = "soft"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Sidebar Style"; color: Theme.text-primary; font-size: 12px; font-weight: 700; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        ActionButton {
+                                            label: "Auto (Responsive)";
+                                            height: 30px;
+                                            horizontal-stretch: 1;
+                                            bg: Theme.sidebar-mode == "auto" ? Theme.accent-strong : Theme.btn-bg;
+                                            bg-hover: Theme.sidebar-mode == "auto" ? Theme.accent-hover : Theme.btn-hover;
+                                            fg: Theme.sidebar-mode == "auto" ? Theme.accent-fg : Theme.text-primary;
+                                            clicked => { Theme.sidebar-mode = "auto"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        ActionButton {
+                                            label: "Always Expanded";
+                                            height: 30px;
+                                            horizontal-stretch: 1;
+                                            bg: Theme.sidebar-mode == "expanded" ? Theme.accent-strong : Theme.btn-bg;
+                                            bg-hover: Theme.sidebar-mode == "expanded" ? Theme.accent-hover : Theme.btn-hover;
+                                            fg: Theme.sidebar-mode == "expanded" ? Theme.accent-fg : Theme.text-primary;
+                                            clicked => { Theme.sidebar-mode = "expanded"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                        ActionButton {
+                                            label: "Icon Rail (Compact)";
+                                            height: 30px;
+                                            horizontal-stretch: 1;
+                                            bg: Theme.sidebar-mode == "compact" ? Theme.accent-strong : Theme.btn-bg;
+                                            bg-hover: Theme.sidebar-mode == "compact" ? Theme.accent-hover : Theme.btn-hover;
+                                            fg: Theme.sidebar-mode == "compact" ? Theme.accent-fg : Theme.text-primary;
+                                            clicked => { Theme.sidebar-mode = "compact"; root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                        }
+                                    }
+                                }
+
+                                // Behavior & Comfort Toggles
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    CheckBox {
+                                        text: "Show personalized welcome banner on Instances home screen";
+                                        checked <=> Theme.show-welcome-banner;
+                                        toggled => { root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                    }
+                                    CheckBox {
+                                        text: "Automatically switch to Live Console when launching Minecraft";
+                                        checked <=> root.cfg-show-console-on-launch;
+                                        toggled => { root.save-appearance(Theme.theme-id, Theme.accent-id, Theme.compact-cards, Theme.sidebar-mode, Theme.corner-style, Theme.show-welcome-banner, root.cfg-show-console-on-launch, root.cfg-close-on-launch); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // === JAVA & MEMORY CARD ===
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: Theme.card-bg;
+                            border-width: 1px;
+                            border-color: Theme.border;
 
                             VerticalLayout {
                                 padding: 16px;
@@ -1763,16 +2520,16 @@ export component MainWindow inherits Window {
 
                                 HorizontalLayout {
                                     alignment: space-between;
-                                    Text { text: "Java Runtime & Memory"; color: #f8fafc; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+                                    Text { text: "Java Runtime & Memory"; color: Theme.text-primary; font-size: 15px; font-weight: 700; vertical-alignment: center; }
                                     ActionButton { label: "Rescan"; btn-icon: @image-url("icons/refresh.svg"); has-icon: true; width: 104px; height: 30px; clicked => { root.rescan-java(); } }
                                 }
 
-                                Text { text: "Default Java executable (blank = automatic Mojang Java 8/17/21/25 per version):"; color: #94a3b8; font-size: 12px; wrap: word-wrap; }
+                                Text { text: "Default Java executable (blank = automatic Mojang Java 8/17/21/25 per version):"; color: Theme.text-muted; font-size: 12px; wrap: word-wrap; }
                                 LineEdit { text <=> root.cfg-java-path; placeholder-text: "Auto-detect / auto-download Mojang Java"; }
 
                                 if root.detected-javas.length > 0: VerticalLayout {
                                     spacing: 4px;
-                                    Text { text: "Detected system Java runtimes (click to use):"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Detected system Java runtimes (click to use):"; color: Theme.text-muted; font-size: 12px; }
                                     for j in root.detected-javas: ActionButton {
                                         label: j.label;
                                         height: 30px;
@@ -1786,28 +2543,29 @@ export component MainWindow inherits Window {
                                         horizontal-stretch: 1;
                                         min-width: 0px;
                                         spacing: 4px;
-                                        Text { text: "Min Memory (MB)"; color: #94a3b8; font-size: 12px; }
+                                        Text { text: "Min Memory (MB)"; color: Theme.text-muted; font-size: 12px; }
                                         SpinBox { minimum: 512; maximum: 32768; value <=> root.cfg-min-ram; }
                                     }
                                     VerticalLayout {
                                         horizontal-stretch: 1;
                                         min-width: 0px;
                                         spacing: 4px;
-                                        Text { text: "Max Memory (MB)"; color: #94a3b8; font-size: 12px; }
+                                        Text { text: "Max Memory (MB)"; color: Theme.text-muted; font-size: 12px; }
                                         SpinBox { minimum: 1024; maximum: 65536; value <=> root.cfg-max-ram; }
                                     }
                                 }
 
-                                Text { text: "Default JVM Arguments"; color: #94a3b8; font-size: 12px; }
+                                Text { text: "Default JVM Arguments"; color: Theme.text-muted; font-size: 12px; }
                                 LineEdit { text <=> root.cfg-jvm-args; }
                             }
                         }
 
+                        // === ADVANCED OVERRIDES CARD ===
                         Rectangle {
-                            border-radius: 12px;
-                            background: #131722;
+                            border-radius: Theme.radius;
+                            background: Theme.card-bg;
                             border-width: 1px;
-                            border-color: #202838;
+                            border-color: Theme.border;
 
                             VerticalLayout {
                                 padding: 16px;
@@ -1815,7 +2573,7 @@ export component MainWindow inherits Window {
 
                                 HorizontalLayout {
                                     alignment: space-between;
-                                    Text { text: "Advanced / Developer Overrides"; color: #94a3b8; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+                                    Text { text: "Advanced / Developer Overrides"; color: Theme.text-muted; font-size: 13px; font-weight: 700; vertical-alignment: center; }
                                     ActionButton {
                                         label: root.show-advanced-settings ? "Hide" : "Show";
                                         width: 76px;
@@ -1828,17 +2586,17 @@ export component MainWindow inherits Window {
                                     spacing: 8px;
                                     Text {
                                         text: "Release builds bake these in via GitHub Secrets so regular users never configure keys. Use these only for local dev builds.";
-                                        color: #64748b;
+                                        color: Theme.text-dim;
                                         font-size: 11px;
                                         wrap: word-wrap;
                                     }
-                                    Text { text: "Microsoft Azure Client ID override:"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "Microsoft Azure Client ID override:"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.cfg-ms-client-id; placeholder-text: "Bundled in release builds"; }
 
-                                    Text { text: "CurseForge Proxy URL (optional, keyless):"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "CurseForge Proxy URL (optional, keyless):"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.cfg-cf-proxy-url; placeholder-text: "https://your-cf-proxy.workers.dev"; }
 
-                                    Text { text: "CurseForge API Key override:"; color: #94a3b8; font-size: 12px; }
+                                    Text { text: "CurseForge API Key override:"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.cfg-cf-api-key; placeholder-text: "Bundled in release builds"; }
                                 }
                             }
@@ -1847,11 +2605,12 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             ActionButton {
-                                label: "Save Settings";
+                                label: "Save Java & Advanced Settings";
                                 bg: #10b981;
                                 bg-hover: #34d399;
                                 fg: #052e16;
-                                width: 142px;
+                                border: #10b981;
+                                width: 224px;
                                 clicked => {
                                     root.save-settings(
                                         root.cfg-java-path,
@@ -1878,10 +2637,10 @@ export component MainWindow inherits Window {
         }
 
         // ===== BOTTOM STATUS BAR =====
-        Rectangle { height: 1px; background: #1c2230; }
+        Rectangle { height: 1px; background: Theme.divider; }
         Rectangle {
             height: 30px;
-            background: #0e1118;
+            background: Theme.surface-subtle;
 
             HorizontalLayout {
                 padding-left: 14px;
@@ -1891,7 +2650,7 @@ export component MainWindow inherits Window {
 
                 Text {
                     text: root.status-text;
-                    color: #94a3b8;
+                    color: Theme.text-muted;
                     font-size: 12px;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
@@ -1905,6 +2664,40 @@ export component MainWindow inherits Window {
                         width: root.is-compact ? 140px : 240px;
                         height: 10px;
                         progress: root.progress-value;
+                    }
+                }
+
+                // Quick Theme Pill (1-click jump to Themes!)
+                if !root.progress-visible: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 20px;
+                        border-radius: 10px;
+                        background: Theme.card-bg;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.active-tab = 4; }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 5px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 7px; height: 7px; border-radius: 4px; background: Theme.accent; }
+                            }
+                            Text {
+                                text: Theme.theme-label;
+                                color: Theme.text-muted;
+                                font-size: 11px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
                 }
             }

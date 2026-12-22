@@ -18,6 +18,18 @@ pub struct LauncherConfig {
     pub max_concurrent_downloads: usize,
     pub close_launcher_on_game_start: bool,
     pub show_console_on_launch: bool,
+    /// Visual theme identifier ("crimson", "oled", "emerald", "nord", "catppuccin", "amber", "daylight").
+    pub theme_id: String,
+    /// Accent color override ("theme", "crimson", "emerald", "ocean", "violet", "amber", "rose", "cyan").
+    pub accent_id: String,
+    /// Denser instance cards for large modpack libraries.
+    pub compact_cards: bool,
+    /// Sidebar behavior ("auto", "expanded", "compact").
+    pub sidebar_mode: String,
+    /// UI corner roundness ("sharp", "rounded", "soft").
+    pub corner_style: String,
+    /// Show friendly personalized welcome banner on Instances home screen.
+    pub show_welcome_banner: bool,
     /// Optional advanced override for Microsoft Entra / Azure App Client ID.
     pub microsoft_client_id: String,
     /// Optional advanced override for CurseForge Core API key.
@@ -35,7 +47,13 @@ impl Default for LauncherConfig {
             default_jvm_args: "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions".to_string(),
             max_concurrent_downloads: 12,
             close_launcher_on_game_start: false,
-            show_console_on_launch: true,
+            show_console_on_launch: false,
+            theme_id: "crimson".to_string(),
+            accent_id: "theme".to_string(),
+            compact_cards: false,
+            sidebar_mode: "auto".to_string(),
+            corner_style: "rounded".to_string(),
+            show_welcome_banner: true,
             microsoft_client_id: String::new(),
             curseforge_api_key: String::new(),
             curseforge_proxy_url: String::new(),
