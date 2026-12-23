@@ -71,7 +71,6 @@ Inspired by **Prism Launcher** and **ATLauncher**, **RedLaunch** is built from t
 ### 👤 Accounts
 - **Offline Accounts** — local / LAN play with standard Minecraft UUID v3.
 - **Microsoft Accounts** — 1-click browser OAuth 2.0 loopback sign-in (Xbox Live → XSTS → Minecraft Services + automatic token refresh).
-  > **Note:** Official Microsoft login for `api.minecraftservices.com` is currently awaiting Mojang's third-party AppID allowlist approval (`aka.ms/mce-reviewappid`). Once approved, official Microsoft sign-in will work automatically out of the box without any app update.
 
 ---
 
