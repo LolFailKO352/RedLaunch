@@ -9,6 +9,48 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportArchiveKind {
+    RedLaunchBackup,
+    ModrinthMrpack,
+    CurseForgeModpack,
+}
+
+impl ImportArchiveKind {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::RedLaunchBackup => "RedLaunch Backup (.zip)",
+            Self::ModrinthMrpack => "Modrinth Modpack (.mrpack)",
+            Self::CurseForgeModpack => "CurseForge Modpack (.zip)",
+        }
+    }
+}
+
+/// Detects whether a local `.zip` or `.mrpack` archive is a RedLaunch backup,
+/// Modrinth `.mrpack`, or CurseForge modpack.
+pub fn inspect_archive_kind(path: &Path) -> Result<ImportArchiveKind> {
+    if !path.exists() {
+        return Err(LauncherError::Other(format!(
+            "File not found: {}",
+            path.display()
+        )));
+    }
+    let file = fs::File::open(path)?;
+    let mut archive = zip::ZipArchive::new(file)?;
+    if archive.by_name("instance.toml").is_ok() {
+        return Ok(ImportArchiveKind::RedLaunchBackup);
+    }
+    if archive.by_name("modrinth.index.json").is_ok() {
+        return Ok(ImportArchiveKind::ModrinthMrpack);
+    }
+    if archive.by_name("manifest.json").is_ok() {
+        return Ok(ImportArchiveKind::CurseForgeModpack);
+    }
+    Err(LauncherError::Other(
+        "Unsupported archive format. Expected a RedLaunch backup (.zip with instance.toml), Modrinth (.mrpack), or CurseForge modpack (.zip with manifest.json).".into(),
+    ))
+}
+
 pub struct InstanceManager {
     paths: LauncherPaths,
 }
@@ -108,6 +150,31 @@ impl InstanceManager {
         fs::create_dir_all(mc_dir.join("shaderpacks"))?;
         fs::create_dir_all(mc_dir.join("saves"))?;
         Ok(cfg)
+    }
+
+    pub fn create_unique(
+        &self,
+        name: String,
+        group: String,
+        mc_version: String,
+        loader: ModLoaderKind,
+        loader_version: Option<String>,
+    ) -> Result<InstanceConfig> {
+        let trimmed = name.trim();
+        let base_label = if trimmed.is_empty() {
+            "Imported Instance".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        let mut candidate_name = base_label.clone();
+        let mut candidate_id = sanitize_id(&candidate_name);
+        let mut n = 2u32;
+        while candidate_id.is_empty() || self.paths.instance_dir(&candidate_id).exists() {
+            candidate_name = format!("{base_label} ({n})");
+            candidate_id = sanitize_id(&candidate_name);
+            n += 1;
+        }
+        self.create(candidate_name, group, mc_version, loader, loader_version)
     }
 
     pub fn duplicate(&self, id: &str, new_name: String) -> Result<InstanceConfig> {
@@ -261,6 +328,15 @@ impl InstanceManager {
 
     /// Imports a previously exported RedLaunch `.zip` instance archive.
     pub fn import_zip(&self, zip_path: &Path) -> Result<InstanceConfig> {
+        self.import_zip_with_name(zip_path, None)
+    }
+
+    /// Imports a previously exported RedLaunch `.zip` instance archive, with an optional custom name.
+    pub fn import_zip_with_name(
+        &self,
+        zip_path: &Path,
+        custom_name: Option<&str>,
+    ) -> Result<InstanceConfig> {
         let file = fs::File::open(zip_path)?;
         let mut archive = zip::ZipArchive::new(file)?;
         let mut toml_raw = String::new();
@@ -270,12 +346,18 @@ impl InstanceManager {
             .read_to_string(&mut toml_raw)?;
         let mut cfg: InstanceConfig = toml::from_str(&toml_raw)?;
 
+        let desired_name = custom_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| cfg.name.clone());
+
         // Avoid overwriting an existing instance
-        let mut base_name = cfg.name.clone();
+        let mut base_name = desired_name.clone();
         let mut candidate_id = sanitize_id(&base_name);
         let mut n = 2u32;
         while candidate_id.is_empty() || self.paths.instance_dir(&candidate_id).exists() {
-            base_name = format!("{} ({n})", cfg.name);
+            base_name = format!("{desired_name} ({n})");
             candidate_id = sanitize_id(&base_name);
             n += 1;
         }
@@ -302,6 +384,34 @@ impl InstanceManager {
         }
         self.save(&cfg)?;
         Ok(cfg)
+    }
+
+    /// Lists `.zip` and `.mrpack` archives saved in RedLaunch's `exports/` directory (newest first).
+    pub fn list_exported_archives(&self) -> Vec<PathBuf> {
+        let dir = self.paths.root().join("exports");
+        let Ok(entries) = fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_file() {
+                    return None;
+                }
+                let ext = p.extension()?.to_string_lossy().to_ascii_lowercase();
+                if ext != "zip" && ext != "mrpack" {
+                    return None;
+                }
+                let mtime = e
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                Some((mtime, p))
+            })
+            .collect();
+        files.sort_by(|a, b| b.0.cmp(&a.0));
+        files.into_iter().map(|(_, p)| p).collect()
     }
 }
 
@@ -394,9 +504,11 @@ mod tests {
         let archive = tmp.join("export.zip");
         mgr.export_zip(&inst.id, &archive).unwrap();
         assert!(archive.exists());
+        assert_eq!(inspect_archive_kind(&archive).unwrap(), ImportArchiveKind::RedLaunchBackup);
 
-        let imported = mgr.import_zip(&archive).unwrap();
+        let imported = mgr.import_zip_with_name(&archive, Some("Restored Pack")).unwrap();
         assert_ne!(imported.id, inst.id);
+        assert_eq!(imported.name, "Restored Pack");
         assert_eq!(imported.mc_version, "1.21.4");
         assert!(paths.instance_minecraft_dir(&imported.id).join("options.txt").exists());
         let _ = fs::remove_dir_all(tmp);

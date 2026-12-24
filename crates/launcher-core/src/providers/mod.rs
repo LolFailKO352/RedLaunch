@@ -144,6 +144,20 @@ pub async fn search_catalog(
     cfg: &LauncherConfig,
     q: &SearchQuery,
 ) -> Result<Vec<CatalogItem>> {
+    if matches!(
+        q.provider,
+        ProviderKind::Ftb | ProviderKind::AtLauncher | ProviderKind::Technic
+    ) && q.kind != ContentKind::Modpack
+    {
+        return Err(crate::LauncherError::Provider {
+            provider: q.provider.display_name().into(),
+            message: format!(
+                "{} only hosts Modpacks. Use Modrinth or CurseForge to search for {}s.",
+                q.provider.display_name(),
+                q.kind.label()
+            ),
+        });
+    }
     match q.provider {
         ProviderKind::Modrinth => modrinth::search(client, q).await,
         ProviderKind::CurseForge => other::search_curseforge(client, cfg, q).await,

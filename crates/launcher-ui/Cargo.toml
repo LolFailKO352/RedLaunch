@@ -11,6 +11,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 launcher-core = { path = "../launcher-core" }
 open.workspace = true
 reqwest.workspace = true
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 sha1.workspace = true
 hex.workspace = true
 slint.workspace = true

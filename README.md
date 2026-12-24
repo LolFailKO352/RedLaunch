@@ -44,7 +44,7 @@ Inspired by **Prism Launcher** and **ATLauncher**, **RedLaunch** is built from t
 ### 📦 Isolated Instances & Mod Loaders
 - Dedicated `.minecraft` directory per instance so modpacks and configs never collide.
 - Full support for **Vanilla**, **Fabric**, **Quilt**, **Forge**, **NeoForge** (with built-in installer processor runner), and **LiteLoader**.
-- Per-instance **RAM**, **Java path**, **JVM arguments**, groups, quick search/filter, duplicate, and double-click to launch.
+- Per-instance **RAM**, **Java path**, **JVM arguments**, **Mod Loader switcher**, groups, quick search/filter, duplicate, **Export Backup (`.zip`)**, **Import** (RedLaunch `.zip`, Modrinth `.mrpack`, CurseForge `.zip`), and double-click to launch.
 - Live stdout/stderr **Game Console** right inside the launcher (with zero separate black console windows on Windows) + instant **Kill Game** button.
 
 ### 🧩 Built-in Instance & Modpack Content Editor
@@ -70,7 +70,7 @@ Inspired by **Prism Launcher** and **ATLauncher**, **RedLaunch** is built from t
 
 ### 👤 Accounts
 - **Offline Accounts** — local / LAN play with standard Minecraft UUID v3.
-- **Microsoft Accounts** — 1-click browser OAuth 2.0 loopback sign-in (Xbox Live → XSTS → Minecraft Services + automatic token refresh).
+- **Microsoft Accounts** — official Mojang-approved 1-click browser OAuth 2.0 loopback sign-in (Xbox Live → XSTS → Minecraft Services + automatic token refresh). Works out of the box!
 
 ---
 

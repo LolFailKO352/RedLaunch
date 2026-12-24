@@ -1,4 +1,4 @@
-import { ComboBox, LineEdit, ScrollView, CheckBox, SpinBox, ProgressIndicator } from "std-widgets.slint";
+import { LineEdit, ScrollView, CheckBox, SpinBox, ProgressIndicator } from "std-widgets.slint";
 
 export global Theme {
     in-out property <string> theme-id: "crimson";
@@ -225,6 +225,13 @@ export struct CatalogItemUi {
     is-modpack: bool,
     has-icon: bool,
     icon: image,
+    install-state: string,
+}
+
+export struct ExportArchiveUi {
+    file-name: string,
+    full-path: string,
+    size-label: string,
 }
 
 export struct ReviewItemUi {
@@ -524,14 +531,23 @@ export component MainWindow inherits Window {
     in-out property <int> selected-instance-index: -1;
     in-out property <string> instance-filter: "";
     in-out property <bool> show-new-instance: false;
+    in-out property <bool> show-import-instance: false;
     in-out property <bool> show-mods-panel: false;
     in-out property <string> active-content-tab: "Mods";
     in-out property <bool> show-edit-instance: false;
     in-out property <[ModItem]> installed-mods: [];
 
+    // Import Instance / Modpack form
+    in-out property <string> import-file-path: "";
+    in-out property <string> import-custom-name: "";
+    in-out property <string> import-error: "";
+    in-out property <bool> import-busy: false;
+    in-out property <[ExportArchiveUi]> export-archives: [];
+
     // Edit Instance fields
     in-out property <string> edit-inst-name: "";
     in-out property <string> edit-inst-group: "";
+    in-out property <string> edit-inst-loader: "Vanilla";
     in-out property <int> edit-inst-min-ram: 1024;
     in-out property <int> edit-inst-max-ram: 4096;
     in-out property <string> edit-inst-java: "";
@@ -556,6 +572,10 @@ export component MainWindow inherits Window {
     in-out property <string> browser-provider: "Modrinth";
     in-out property <string> browser-kind: "Modpacks";
     in-out property <string> browser-query: "";
+    in-out property <bool> browser-filter-by-instance: true;
+    in-out property <bool> browser-loading: false;
+    in-out property <string> discover-banner-text: "";
+    in-out property <string> discover-banner-kind: "info";
     in-out property <[CatalogItemUi]> catalog-items: [];
     in-out property <[BlockedModUi]> blocked-mods: [];
 
@@ -604,7 +624,7 @@ export component MainWindow inherits Window {
     in-out property <string> cfg-cf-proxy-url: "";
 
     // Updater state
-    in-out property <string> app-version: "0.1.2";
+    in-out property <string> app-version: "0.1.3";
     in-out property <bool> cfg-auto-check-updates: true;
     in-out property <bool> update-checking: false;
     in-out property <bool> update-downloading: false;
@@ -620,8 +640,12 @@ export component MainWindow inherits Window {
     callback filter-instances(string);
     callback select-instance(int);
     callback create-instance(string, string, string, string);
+    callback open-import-panel();
+    callback browse-import-file();
+    callback import-instance-archive(string, string);
+    callback open-exports-folder();
     callback open-edit-instance();
-    callback save-edit-instance(string, string, int, int, string, string);
+    callback save-edit-instance(string, string, string, int, int, string, string);
     callback refresh-mc-versions();
     callback launch-selected();
     callback kill-game();
@@ -788,7 +812,7 @@ export component MainWindow inherits Window {
                     spacing: 12px;
 
                     // Optional Friendly Welcome Banner
-                    if Theme.show-welcome-banner && !root.show-mods-panel && !root.show-new-instance && !root.show-edit-instance: Rectangle {
+                    if Theme.show-welcome-banner && !root.show-mods-panel && !root.show-new-instance && !root.show-edit-instance && !root.show-import-instance: Rectangle {
                         border-radius: Theme.radius;
                         background: Theme.card-selected;
                         border-width: 1px;
@@ -870,6 +894,21 @@ export component MainWindow inherits Window {
                                     edited(val) => { root.filter-instances(val); }
                                 }
                                 ActionButton {
+                                    label: root.show-import-instance ? "Close" : "Import";
+                                    btn-icon: @image-url("icons/upload.svg");
+                                    has-icon: !root.show-import-instance;
+                                    width: root.is-compact ? 82px : 98px;
+                                    clicked => {
+                                        root.show-import-instance = !root.show-import-instance;
+                                        if (root.show-import-instance) {
+                                            root.show-new-instance = false;
+                                            root.show-mods-panel = false;
+                                            root.show-edit-instance = false;
+                                            root.open-import-panel();
+                                        }
+                                    }
+                                }
+                                ActionButton {
                                     label: root.show-new-instance ? "Close" : (root.is-compact ? "New" : "New Instance");
                                     btn-icon: @image-url("icons/plus.svg");
                                     has-icon: !root.show-new-instance;
@@ -881,6 +920,7 @@ export component MainWindow inherits Window {
                                     clicked => {
                                         root.show-new-instance = !root.show-new-instance;
                                         if (root.show-new-instance) {
+                                            root.show-import-instance = false;
                                             root.show-mods-panel = false;
                                             root.show-edit-instance = false;
                                         }
@@ -937,6 +977,213 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    // Inline Import Instance / Modpack Drawer
+                    if root.show-import-instance: Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+                        min-height: 0px;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: space-between;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    spacing: 2px;
+                                    Text { text: "Import Instance or Modpack"; color: Theme.text-primary; font-size: 16px; font-weight: 800; }
+                                    Text {
+                                        text: "Supports RedLaunch backups (.zip), Modrinth modpacks (.mrpack), and CurseForge modpacks (.zip).";
+                                        color: Theme.text-muted;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                ActionButton {
+                                    label: "Close";
+                                    width: 72px;
+                                    height: 30px;
+                                    enabled: !root.import-busy;
+                                    clicked => { root.show-import-instance = false; root.import-error = ""; }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "Archive File (.zip or .mrpack)"; color: Theme.text-muted; font-size: 12px; font-weight: 600; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        text <=> root.import-file-path;
+                                        placeholder-text: "Click 'Browse...' or paste full path to .zip / .mrpack";
+                                        edited => { root.import-error = ""; }
+                                    }
+                                    ActionButton {
+                                        label: "Browse...";
+                                        btn-icon: @image-url("icons/folder.svg");
+                                        has-icon: true;
+                                        width: 112px;
+                                        enabled: !root.import-busy;
+                                        clicked => { root.browse-import-file(); }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "Custom Instance Name (optional)"; color: Theme.text-muted; font-size: 12px; font-weight: 600; }
+                                LineEdit {
+                                    text <=> root.import-custom-name;
+                                    placeholder-text: "Leave blank to keep original archive name";
+                                }
+                            }
+
+                            if root.import-error != "": Rectangle {
+                                border-radius: Theme.btn-radius;
+                                background: #2b1616;
+                                border-width: 1px;
+                                border-color: #ef4444;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.import-error;
+                                        color: #fca5a5;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 8px;
+                                ActionButton {
+                                    label: "Cancel";
+                                    width: 84px;
+                                    enabled: !root.import-busy;
+                                    clicked => { root.show-import-instance = false; root.import-error = ""; }
+                                }
+                                ActionButton {
+                                    label: root.import-busy ? "Importing..." : "Import Instance";
+                                    btn-icon: @image-url("icons/upload.svg");
+                                    has-icon: true;
+                                    bg: #10b981;
+                                    bg-hover: #34d399;
+                                    fg: #052e16;
+                                    border: #10b981;
+                                    width: 156px;
+                                    enabled: !root.import-busy && root.import-file-path != "";
+                                    clicked => { root.import-instance-archive(root.import-file-path, root.import-custom-name); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.divider; }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: space-between;
+                                Text {
+                                    text: "Saved Backups in exports/ (" + root.export-archives.length + ")";
+                                    color: Theme.text-primary;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    overflow: elide;
+                                }
+                                ActionButton {
+                                    label: "Open Exports Folder";
+                                    btn-icon: @image-url("icons/folder.svg");
+                                    has-icon: true;
+                                    height: 28px;
+                                    width: 162px;
+                                    clicked => { root.open-exports-folder(); }
+                                }
+                            }
+
+                            if root.export-archives.length == 0: Text {
+                                text: "No exported backups found yet. Use 'Export Backup (.zip)' on any instance and it will appear here for 1-click restore.";
+                                color: Theme.text-muted;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+
+                            if root.export-archives.length > 0: ScrollView {
+                                vertical-stretch: 1;
+                                min-height: 90px;
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    for arc in root.export-archives: Rectangle {
+                                        height: 44px;
+                                        border-radius: Theme.btn-radius;
+                                        background: Theme.tile-bg;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 10px;
+                                            spacing: 10px;
+                                            alignment: space-between;
+
+                                            Text {
+                                                text: arc.file-name;
+                                                color: Theme.text-primary;
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                overflow: elide;
+                                            }
+
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                alignment: center;
+                                                Text { text: arc.size-label; color: Theme.text-dim; font-size: 11px; vertical-alignment: center; }
+                                                ActionButton {
+                                                    label: "Select";
+                                                    height: 28px;
+                                                    width: 68px;
+                                                    enabled: !root.import-busy;
+                                                    clicked => {
+                                                        root.import-file-path = arc.full-path;
+                                                        root.import-error = "";
+                                                    }
+                                                }
+                                                ActionButton {
+                                                    label: "Import";
+                                                    bg: #10b981;
+                                                    bg-hover: #34d399;
+                                                    fg: #052e16;
+                                                    border: #10b981;
+                                                    height: 28px;
+                                                    width: 74px;
+                                                    enabled: !root.import-busy;
+                                                    clicked => {
+                                                        root.import-file-path = arc.full-path;
+                                                        root.import-instance-archive(arc.full-path, root.import-custom-name);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Inline New Instance Drawer
                     if root.show-new-instance: Rectangle {
                         background: Theme.card-bg;
@@ -967,14 +1214,22 @@ export component MainWindow inherits Window {
                                     Text { text: "Group"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.new-inst-group; placeholder-text: "Default"; }
                                 }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 4px;
-                                    Text { text: "Mod Loader"; color: Theme.text-muted; font-size: 12px; }
-                                    ComboBox {
-                                        model: ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "LiteLoader"];
-                                        current-value <=> root.new-inst-loader;
+                            }
+
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text { text: "Mod Loader"; color: Theme.text-muted; font-size: 12px; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for ldr in ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "LiteLoader"]: ActionButton {
+                                        label: ldr;
+                                        height: 30px;
+                                        horizontal-stretch: 1;
+                                        bg: root.new-inst-loader == ldr ? Theme.accent-strong : Theme.btn-bg;
+                                        bg-hover: root.new-inst-loader == ldr ? Theme.accent-hover : Theme.btn-hover;
+                                        fg: root.new-inst-loader == ldr ? Theme.accent-fg : Theme.text-primary;
+                                        border: root.new-inst-loader == ldr ? Theme.accent : Theme.btn-border;
+                                        clicked => { root.new-inst-loader = ldr; }
                                     }
                                 }
                             }
@@ -1203,6 +1458,24 @@ export component MainWindow inherits Window {
                                 }
                             }
 
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text { text: "Mod Loader"; color: Theme.text-muted; font-size: 12px; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for ldr in ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "LiteLoader"]: ActionButton {
+                                        label: ldr;
+                                        height: 30px;
+                                        horizontal-stretch: 1;
+                                        bg: root.edit-inst-loader == ldr ? Theme.accent-strong : Theme.btn-bg;
+                                        bg-hover: root.edit-inst-loader == ldr ? Theme.accent-hover : Theme.btn-hover;
+                                        fg: root.edit-inst-loader == ldr ? Theme.accent-fg : Theme.text-primary;
+                                        border: root.edit-inst-loader == ldr ? Theme.accent : Theme.btn-border;
+                                        clicked => { root.edit-inst-loader = ldr; }
+                                    }
+                                }
+                            }
+
                             HorizontalLayout {
                                 spacing: 10px;
                                 VerticalLayout {
@@ -1248,6 +1521,7 @@ export component MainWindow inherits Window {
                                         root.save-edit-instance(
                                             root.edit-inst-name,
                                             root.edit-inst-group,
+                                            root.edit-inst-loader,
                                             root.edit-inst-min-ram,
                                             root.edit-inst-max-ram,
                                             root.edit-inst-java,
@@ -1300,9 +1574,12 @@ export component MainWindow inherits Window {
                                         clicked => {
                                             root.browser-provider = "Modrinth";
                                             root.browser-kind = root.active-content-tab;
+                                            root.browser-query = "";
+                                            root.browser-filter-by-instance = true;
+                                            root.discover-banner-text = "";
                                             root.show-project-detail = false;
                                             root.active-tab = 1;
-                                            root.search-catalog("Modrinth", root.active-content-tab, root.browser-query);
+                                            root.search-catalog("Modrinth", root.active-content-tab, "");
                                         }
                                     }
                                     ActionButton {
@@ -1437,7 +1714,7 @@ export component MainWindow inherits Window {
                     }
 
                     // Instances list (adapts to Cozy vs Compact card density!)
-                    if !root.show-mods-panel && !root.show-new-instance && !root.show-edit-instance: ScrollView {
+                    if !root.show-mods-panel && !root.show-new-instance && !root.show-edit-instance && !root.show-import-instance: ScrollView {
                         vertical-stretch: 1;
                         min-height: 0px;
                         VerticalLayout {
@@ -1631,6 +1908,7 @@ export component MainWindow inherits Window {
                                 enabled: root.selected-instance-index >= 0;
                                 clicked => {
                                     root.show-new-instance = false;
+                                    root.show-import-instance = false;
                                     root.show-edit-instance = false;
                                     root.show-mods-panel = true;
                                     root.load-content-for-selected(root.active-content-tab);
@@ -1644,6 +1922,7 @@ export component MainWindow inherits Window {
                                 enabled: root.selected-instance-index >= 0;
                                 clicked => {
                                     root.show-new-instance = false;
+                                    root.show-import-instance = false;
                                     root.show-mods-panel = false;
                                     root.show-edit-instance = true;
                                     root.open-edit-instance();
@@ -1672,6 +1951,19 @@ export component MainWindow inherits Window {
                                 has-icon: true;
                                 enabled: root.selected-instance-index >= 0;
                                 clicked => { root.export-selected(); }
+                            }
+
+                            ActionButton {
+                                label: root.is-compact ? "Import" : "Import Backup / Pack";
+                                btn-icon: @image-url("icons/upload.svg");
+                                has-icon: true;
+                                clicked => {
+                                    root.show-new-instance = false;
+                                    root.show-mods-panel = false;
+                                    root.show-edit-instance = false;
+                                    root.show-import-instance = true;
+                                    root.open-import-panel();
+                                }
                             }
 
                             ActionButton {
@@ -1724,27 +2016,69 @@ export component MainWindow inherits Window {
 
                     VerticalLayout {
                         spacing: 8px;
+
+                        // Category segmented selector (never resets on tab switch!)
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for k in ["Modpacks", "Mods", "Resource Packs", "Shader Packs"]: ActionButton {
+                                label: k;
+                                height: 32px;
+                                horizontal-stretch: 1;
+                                bg: root.browser-kind == k ? Theme.accent-strong : Theme.btn-bg;
+                                bg-hover: root.browser-kind == k ? Theme.accent-hover : Theme.btn-hover;
+                                fg: root.browser-kind == k ? Theme.accent-fg : Theme.text-primary;
+                                border: root.browser-kind == k ? Theme.accent : Theme.btn-border;
+                                clicked => {
+                                    root.browser-kind = k;
+                                    if (k != "Modpacks" && root.browser-provider != "Modrinth" && root.browser-provider != "CurseForge") {
+                                        root.browser-provider = "Modrinth";
+                                    }
+                                    root.discover-banner-text = "";
+                                    root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query);
+                                }
+                            }
+                        }
+
+                        // Provider segmented selector
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for prov in ["Modrinth", "CurseForge", "FTB", "ATLauncher", "Technic"]: ActionButton {
+                                label: prov;
+                                height: 28px;
+                                horizontal-stretch: 1;
+                                bg: root.browser-provider == prov ? Theme.card-selected : Theme.surface-subtle;
+                                bg-hover: Theme.card-hover;
+                                fg: root.browser-provider == prov ? Theme.accent : Theme.text-secondary;
+                                border: root.browser-provider == prov ? Theme.accent : Theme.border;
+                                clicked => {
+                                    root.browser-provider = prov;
+                                    if (prov != "Modrinth" && prov != "CurseForge") {
+                                        root.browser-kind = "Modpacks";
+                                    }
+                                    root.discover-banner-text = "";
+                                    root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query);
+                                }
+                            }
+                        }
+
+                        // Search bar
                         HorizontalLayout {
                             spacing: 8px;
-                            ComboBox {
-                                width: root.is-compact ? 126px : 140px;
-                                model: ["Modrinth", "CurseForge", "FTB", "ATLauncher", "Technic"];
-                                current-value <=> root.browser-provider;
-                            }
-                            ComboBox {
-                                width: root.is-compact ? 132px : 146px;
-                                model: ["Modpacks", "Mods", "Resource Packs", "Shader Packs"];
-                                current-value <=> root.browser-kind;
-                            }
-                            if !root.is-compact: LineEdit {
+                            LineEdit {
                                 horizontal-stretch: 1;
                                 min-width: 0px;
                                 text <=> root.browser-query;
-                                placeholder-text: "Search Fabulously Optimized, Sodium, All the Mods, Complementary...";
+                                placeholder-text: root.browser-kind == "Mods"
+                                    ? "Search Sodium, JEI, Lithium, Iris, Create, Waystones..."
+                                    : (root.browser-kind == "Resource Packs"
+                                        ? "Search Faithful, Fresh Animations, Stay True..."
+                                        : (root.browser-kind == "Shader Packs"
+                                            ? "Search Complementary, BSL, Makeup, Solas..."
+                                            : "Search Fabulously Optimized, All the Mods, Cobblemon..."));
                                 accepted => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
                             }
-                            if !root.is-compact: ActionButton {
-                                label: "Search";
+                            ActionButton {
+                                label: root.browser-loading ? "..." : "Search";
                                 btn-icon: @image-url("icons/search.svg");
                                 has-icon: true;
                                 bg: Theme.accent-strong;
@@ -1756,25 +2090,217 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        if root.is-compact: HorizontalLayout {
-                            spacing: 8px;
-                            LineEdit {
-                                horizontal-stretch: 1;
-                                min-width: 0px;
-                                text <=> root.browser-query;
-                                placeholder-text: "Search modpacks, mods, shaders...";
-                                accepted => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
+                        // Target Instance Bar (visible when browsing Mods, Resource Packs, or Shader Packs)
+                        if root.browser-kind != "Modpacks": Rectangle {
+                            border-radius: Theme.btn-radius;
+                            background: Theme.card-bg;
+                            border-width: 1px;
+                            border-color: (root.instances.length == 0 || (root.browser-kind == "Mods" && root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length && root.instances[root.selected-instance-index].loader == "Vanilla")) ? #f59e0b : Theme.border;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+
+                                if root.instances.length == 0: HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: space-between;
+                                    Text {
+                                        text: "No instances yet — create an instance first to install " + root.browser-kind + ".";
+                                        color: #fbbf24;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        wrap: word-wrap;
+                                    }
+                                    ActionButton {
+                                        label: "Create Instance";
+                                        bg: Theme.accent-strong;
+                                        bg-hover: Theme.accent-hover;
+                                        fg: Theme.accent-fg;
+                                        border: Theme.accent;
+                                        height: 28px;
+                                        width: 124px;
+                                        clicked => {
+                                            root.active-tab = 0;
+                                            root.show-new-instance = true;
+                                            root.show-import-instance = false;
+                                            root.show-mods-panel = false;
+                                            root.show-edit-instance = false;
+                                        }
+                                    }
+                                }
+
+                                if root.instances.length > 0 && root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length: HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: space-between;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        alignment: start;
+
+                                        Text {
+                                            text: "TARGET:";
+                                            color: Theme.accent;
+                                            font-size: 10px;
+                                            font-weight: 800;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if root.instances.length > 1: ActionButton {
+                                            label: "‹";
+                                            width: 26px;
+                                            height: 26px;
+                                            clicked => {
+                                                if (root.selected-instance-index > 0) {
+                                                    root.select-instance(root.selected-instance-index - 1);
+                                                } else {
+                                                    root.select-instance(root.instances.length - 1);
+                                                }
+                                                if (root.browser-filter-by-instance) {
+                                                    root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query);
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.instances[root.selected-instance-index].name;
+                                            color: Theme.text-primary;
+                                            font-size: 13px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+
+                                        if root.instances.length > 1: ActionButton {
+                                            label: "›";
+                                            width: 26px;
+                                            height: 26px;
+                                            clicked => {
+                                                if (root.selected-instance-index + 1 < root.instances.length) {
+                                                    root.select-instance(root.selected-instance-index + 1);
+                                                } else {
+                                                    root.select-instance(0);
+                                                }
+                                                if (root.browser-filter-by-instance) {
+                                                    root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query);
+                                                }
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                height: 22px;
+                                                border-radius: 11px;
+                                                background: Theme.tile-bg;
+                                                border-width: 1px;
+                                                border-color: root.loader-color(root.instances[root.selected-instance-index].loader);
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 8px;
+                                                    Text {
+                                                        text: "MC " + root.instances[root.selected-instance-index].mc-version + " • " + root.instances[root.selected-instance-index].loader;
+                                                        color: root.loader-color(root.instances[root.selected-instance-index].loader);
+                                                        font-size: 11px;
+                                                        font-weight: 700;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: center;
+                                        CheckBox {
+                                            text: root.is-compact ? "Match" : "Match MC & Loader";
+                                            checked <=> root.browser-filter-by-instance;
+                                            toggled => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
+                                        }
+                                        ActionButton {
+                                            label: root.is-compact ? "Installed" : "View Installed";
+                                            height: 26px;
+                                            width: root.is-compact ? 74px : 108px;
+                                            clicked => {
+                                                root.active-content-tab = root.browser-kind;
+                                                root.show-new-instance = false;
+                                                root.show-import-instance = false;
+                                                root.show-edit-instance = false;
+                                                root.show-mods-panel = true;
+                                                root.active-tab = 0;
+                                                root.load-content-for-selected(root.browser-kind);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.browser-kind == "Mods" && root.instances.length > 0 && root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length && root.instances[root.selected-instance-index].loader == "Vanilla": HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: space-between;
+                                    Text {
+                                        text: "⚠ Selected instance uses Vanilla — mods require Fabric, Quilt, Forge, or NeoForge.";
+                                        color: #fbbf24;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        wrap: word-wrap;
+                                    }
+                                    ActionButton {
+                                        label: "Change Loader";
+                                        height: 24px;
+                                        width: 112px;
+                                        clicked => {
+                                            root.active-tab = 0;
+                                            root.show-new-instance = false;
+                                            root.show-import-instance = false;
+                                            root.show-mods-panel = false;
+                                            root.show-edit-instance = true;
+                                            root.open-edit-instance();
+                                        }
+                                    }
+                                }
                             }
-                            ActionButton {
-                                label: "Search";
-                                btn-icon: @image-url("icons/search.svg");
-                                has-icon: true;
-                                bg: Theme.accent-strong;
-                                bg-hover: Theme.accent-hover;
-                                fg: Theme.accent-fg;
-                                border: Theme.accent;
-                                width: 96px;
-                                clicked => { root.search-catalog(root.browser-provider, root.browser-kind, root.browser-query); }
+                        }
+
+                        // Prominent Inline Feedback Banner (Success / Error / Info)
+                        if root.discover-banner-text != "": Rectangle {
+                            border-radius: Theme.btn-radius;
+                            background: root.discover-banner-kind == "error" ? #2b1616 : (root.discover-banner-kind == "success" ? #063526 : Theme.card-selected);
+                            border-width: 1px;
+                            border-color: root.discover-banner-kind == "error" ? #ef4444 : (root.discover-banner-kind == "success" ? #10b981 : Theme.accent);
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 8px;
+                                padding-top: 7px;
+                                padding-bottom: 7px;
+                                spacing: 8px;
+                                alignment: space-between;
+
+                                Text {
+                                    text: root.discover-banner-text;
+                                    color: root.discover-banner-kind == "error" ? #fca5a5 : (root.discover-banner-kind == "success" ? #6ee7b7 : Theme.text-primary);
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    wrap: word-wrap;
+                                }
+
+                                ActionButton {
+                                    label: "×";
+                                    width: 24px;
+                                    height: 24px;
+                                    clicked => { root.discover-banner-text = ""; }
+                                }
                             }
                         }
                     }
@@ -1793,7 +2319,9 @@ export component MainWindow inherits Window {
                                 border-width: 1px;
                                 border-color: Theme.border;
                                 Text {
-                                    text: "Pick a provider above and click Search to explore modpacks & mods.";
+                                    text: root.browser-loading
+                                        ? "Searching " + root.browser-provider + "..."
+                                        : "No results found. Try a different search term or uncheck 'Match MC & Loader'.";
                                     color: Theme.text-muted;
                                     font-size: 13px;
                                     horizontal-alignment: center;
@@ -1872,13 +2400,18 @@ export component MainWindow inherits Window {
                                             clicked => { root.open-project-detail(item.provider, item.id, item.content-kind, item.is-modpack); }
                                         }
                                         ActionButton {
-                                            label: item.is-modpack ? "Install" : "Add";
+                                            label: item.install-state == "adding"
+                                                ? (item.is-modpack ? "Installing..." : "Adding...")
+                                                : (item.install-state == "added"
+                                                    ? (item.is-modpack ? "Installed ✓" : "Added ✓")
+                                                    : (item.is-modpack ? "Install" : "Add"));
                                             btn-icon: @image-url("icons/download.svg");
-                                            has-icon: true;
-                                            bg: #10b981;
-                                            bg-hover: #34d399;
-                                            fg: #052e16;
+                                            has-icon: item.install-state == "";
+                                            bg: item.install-state == "added" ? #065f46 : #10b981;
+                                            bg-hover: item.install-state == "added" ? #047857 : #34d399;
+                                            fg: item.install-state == "added" ? #d1fae5 : #052e16;
                                             border: #10b981;
+                                            enabled: item.install-state != "adding";
                                             width: root.is-compact ? 104px : 140px;
                                             height: 30px;
                                             clicked => { root.install-catalog-item(item.provider, item.id, item.content-kind, item.is-modpack); }
@@ -2091,7 +2624,11 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 8px;
                                 ActionButton {
-                                    label: root.detail-is-modpack ? "Install Modpack" : "Add to Selected Instance";
+                                    label: root.detail-is-modpack
+                                        ? "Install Modpack"
+                                        : (root.selected-instance-index >= 0 && root.selected-instance-index < root.instances.length
+                                            ? ("Add to " + root.instances[root.selected-instance-index].name)
+                                            : "Add to Selected Instance");
                                     btn-icon: @image-url("icons/download.svg");
                                     has-icon: true;
                                     bg: #10b981;

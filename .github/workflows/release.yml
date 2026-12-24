@@ -255,13 +255,13 @@ jobs:
           | **macOS (Intel)** | `RedLaunch-*-macos-x86_64.dmg` *(drag `RedLaunch.app` → `Applications`)* | `RedLaunch-*-macos-x86_64.tar.gz` |
 
           ### Highlights
-          - **Instances & Isolation:** Per-instance `.minecraft` directories, Vanilla, Fabric, Quilt, Forge, NeoForge & LiteLoader support, per-instance RAM/Java/JVM settings, duplicate & delete.
-          - **Built-in Content Editor:** Manage Mods, Resource Packs, Shader Packs & Worlds (enable/disable, delete, open folder, 1-click install).
-          - **Discover & User Reviews:** Browse & 1-click install from Modrinth, CurseForge, FTB, ATLauncher & Technic with live thumbnails and 1–5 ★ user reviews.
+          - **Official Microsoft Sign-In:** Mojang-approved 1-click browser OAuth 2.0 login works out of the box alongside Offline accounts.
+          - **Instances & Backup Export/Import:** Per-instance `.minecraft` directories, Vanilla/Fabric/Quilt/Forge/NeoForge/LiteLoader support (including live loader switching), per-instance RAM/Java/JVM settings, **Export Backup (`.zip`)**, and **Import** for RedLaunch `.zip` backups, local Modrinth `.mrpack`, and CurseForge `.zip` modpacks.
+          - **Upgraded Mod Browser & Content Editor:** Target-instance selector with version/loader matching, automatic Modrinth required-dependency downloads (e.g. Fabric API), inline install feedback, plus full Mods / Resource Packs / Shader Packs / Worlds management.
+          - **Discover & User Reviews:** Browse & 1-click install from Modrinth, CurseForge, FTB, ATLauncher & Technic with live thumbnails, screenshot galleries, and 1–5 ★ user reviews.
           - **Automatic Mojang Java Runtimes:** Automatically downloads and verifies the right official Mojang Java runtime (Java 8 / 17 / 21 / 25) per Minecraft version.
           - **Built-in Updater (Settings):** Automatic & manual update checks via GitHub Releases with SHA-256 verification and smart native installer matching (`.exe` setup, `.rpm`, `.deb`, `.dmg`).
           - **Responsive UI & 7 Live Themes:** Crimson Dark, OLED Black, Emerald Craft, Nord Frost, Catppuccin Mocha, Sunset Amber & Daylight Clean + 8 accent colors + Cozy/Compact cards + corner & sidebar customization.
-          - **Accounts:** Offline accounts + 1-click browser Microsoft OAuth2 sign-in *(note: official Microsoft login awaits Mojang AppID allowlist approval via `aka.ms/mce-reviewappid`)*.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

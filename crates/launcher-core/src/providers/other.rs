@@ -55,6 +55,18 @@ pub async fn search_curseforge(
     if let Some(ver) = q.mc_version.as_deref().filter(|s| !s.is_empty()) {
         params.push(("gameVersion", ver.to_string()));
     }
+    if q.kind == ContentKind::Mod {
+        let loader_type = match q.loader {
+            Some(ModLoaderKind::Forge) => Some("1"),
+            Some(ModLoaderKind::Fabric) => Some("4"),
+            Some(ModLoaderKind::Quilt) => Some("5"),
+            Some(ModLoaderKind::NeoForge) => Some("6"),
+            _ => None,
+        };
+        if let Some(lt) = loader_type {
+            params.push(("modLoaderType", lt.to_string()));
+        }
+    }
 
     let val: serde_json::Value = cf_request(client, cfg, "/v1/mods/search", false)?
         .query(&params)
@@ -208,6 +220,16 @@ pub async fn install_curseforge_content(
     project_id: &str,
     kind: ContentKind,
 ) -> Result<String> {
+    if kind == ContentKind::Mod && instance.loader == ModLoaderKind::Vanilla {
+        return Err(LauncherError::Provider {
+            provider: "CurseForge".into(),
+            message: format!(
+                "'{}' uses Vanilla — mods require Fabric, Quilt, Forge, or NeoForge. Change its Mod Loader in Edit Instance Settings first.",
+                instance.name
+            ),
+        });
+    }
+
     let mut params = vec![("gameVersion", instance.mc_version.clone()), ("pageSize", "10".to_string())];
     if kind == ContentKind::Mod {
         let loader_type = match instance.loader {
@@ -222,7 +244,7 @@ pub async fn install_curseforge_content(
         }
     }
 
-    let val: serde_json::Value =
+    let mut val: serde_json::Value =
         cf_request(client, cfg, &format!("/v1/mods/{project_id}/files"), false)?
             .query(&params)
             .send()
@@ -230,6 +252,22 @@ pub async fn install_curseforge_content(
             .error_for_status()?
             .json()
             .await?;
+
+    let empty = val
+        .get("data")
+        .and_then(|v| v.as_array())
+        .map(|a| a.is_empty())
+        .unwrap_or(true);
+
+    if empty && kind != ContentKind::Mod {
+        val = cf_request(client, cfg, &format!("/v1/mods/{project_id}/files"), false)?
+            .query(&[("pageSize", "10")])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+    }
 
     let file = val
         .get("data")
@@ -357,7 +395,31 @@ pub async fn install_curseforge_modpack(
     )
     .await?;
 
-    let archive_file = fs::File::open(&tmp_zip)?;
+    let res = install_local_curseforge_modpack(
+        client,
+        cfg,
+        paths,
+        &tmp_zip,
+        None,
+        Some(project_id.to_string()),
+        progress_tx,
+    )
+    .await;
+
+    let _ = fs::remove_file(tmp_zip);
+    res
+}
+
+pub async fn install_local_curseforge_modpack(
+    client: &Client,
+    cfg: &LauncherConfig,
+    paths: &LauncherPaths,
+    zip_path: &std::path::Path,
+    custom_name: Option<String>,
+    project_id: Option<String>,
+    progress_tx: Option<&UnboundedSender<ProgressEvent>>,
+) -> Result<ModpackInstallResult> {
+    let archive_file = fs::File::open(zip_path)?;
     let mut archive = zip::ZipArchive::new(archive_file)?;
     let mut manifest_str = String::new();
     archive.by_name("manifest.json")?.read_to_string(&mut manifest_str)?;
@@ -387,15 +449,18 @@ pub async fn install_curseforge_modpack(
     };
 
     let inst_mgr = InstanceManager::new(paths.clone());
-    let mut inst = inst_mgr.create(
-        manifest.name.clone(),
+    let name = custom_name
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| manifest.name.clone());
+    let mut inst = inst_mgr.create_unique(
+        name,
         "CurseForge".to_string(),
         manifest.minecraft.version.clone(),
         loader,
         loader_ver,
     )?;
     inst.source_provider = Some("curseforge".to_string());
-    inst.source_project_id = Some(project_id.to_string());
+    inst.source_project_id = project_id;
     inst_mgr.save(&inst)?;
 
     let mc_dir = paths.instance_minecraft_dir(&inst.id);
@@ -462,7 +527,6 @@ pub async fn install_curseforge_modpack(
         }
     }
 
-    let _ = fs::remove_file(tmp_zip);
     Ok(ModpackInstallResult {
         instance: inst,
         blocked_mods,
