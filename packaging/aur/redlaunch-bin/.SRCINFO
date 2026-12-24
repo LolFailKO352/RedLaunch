@@ -1,6 +1,6 @@
 pkgbase = redlaunch-bin
 	pkgdesc = Fast, modern cross-platform Minecraft launcher written in Rust + Slint
-	pkgver = 0.1.2
+	pkgver = 0.1.3
 	pkgrel = 1
 	url = https://github.com/LolFailKO352/RedLaunch
 	arch = x86_64
@@ -16,10 +16,10 @@ pkgbase = redlaunch-bin
 	conflicts = redlaunch
 	conflicts = redlaunch-git
 	options = !strip
-	source = RedLaunch-v0.1.2-linux-x86_64-portable.tar.gz::https://github.com/LolFailKO352/RedLaunch/releases/download/v0.1.2/RedLaunch-v0.1.2-linux-x86_64-portable.tar.gz
-	source = redlaunch-0.1.2.desktop::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.2/packaging/linux/redlaunch.desktop
-	source = redlaunch-0.1.2.svg::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.2/crates/launcher-ui/ui/icons/logo.svg
-	sha256sums = 37bf92d1b0fa143382e0eb4ba8a6e75fd7e96af0b36e17a7307b75c5f2503af0
+	source = RedLaunch-v0.1.3-linux-x86_64-portable.tar.gz::https://github.com/LolFailKO352/RedLaunch/releases/download/v0.1.3/RedLaunch-v0.1.3-linux-x86_64-portable.tar.gz
+	source = redlaunch-0.1.3.desktop::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.3/packaging/linux/redlaunch.desktop
+	source = redlaunch-0.1.3.svg::https://raw.githubusercontent.com/LolFailKO352/RedLaunch/v0.1.3/crates/launcher-ui/ui/icons/logo.svg
+	sha256sums = a271868498298927454435acc4ea0332dfbc95163097d522c0d6f44c6b6ce7ec
 	sha256sums = d8a7068b1cf8ebbd50c332833ad9ab8f088e09013995e16ee650a157ba68953e
 	sha256sums = de876e53e99b4b7aa2d0c1d5ed9c8e203f7807590c0ca860527caa64e57c3357
 
