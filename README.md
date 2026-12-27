@@ -16,6 +16,9 @@
     <a href="https://github.com/LolFailKO352/RedLaunch">
       <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-10b981?style=for-the-badge" alt="License" />
     </a>
+    <a href="https://github.com/sponsors/LolFailKO352">
+      <img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" />
+    </a>
   </p>
 
   <p>
@@ -23,7 +26,8 @@
     <a href="#-features">Features</a> •
     <a href="#-themes--personalization">Themes</a> •
     <a href="#-portable-mode">Portable Mode</a> •
-    <a href="#-building-from-source">Build from Source</a>
+    <a href="#-building-from-source">Build from Source</a> •
+    <a href="#-support--sponsor">Sponsor</a>
   </p>
 </div>
 
@@ -168,6 +172,14 @@ RedLaunch/
 │   └── aur/             # Arch Linux PKGBUILD & .SRCINFO
 └── .github/workflows/   # Cross-platform CI & automated Release pipeline (Win / Linux / macOS)
 ```
+
+---
+
+## 💖 Support & Sponsor
+
+If you enjoy **RedLaunch** and want to support its ongoing development, consider becoming a sponsor on GitHub:
+
+[![Sponsor LolFailKO352 on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/LolFailKO352)
 
 ---
 
