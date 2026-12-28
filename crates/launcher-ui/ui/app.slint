@@ -574,6 +574,7 @@ export component MainWindow inherits Window {
     in-out property <string> browser-query: "";
     in-out property <bool> browser-filter-by-instance: true;
     in-out property <bool> browser-loading: false;
+    in-out property <bool> cf-configured: false;
     in-out property <string> discover-banner-text: "";
     in-out property <string> discover-banner-kind: "info";
     in-out property <[CatalogItemUi]> catalog-items: [];
@@ -624,7 +625,7 @@ export component MainWindow inherits Window {
     in-out property <string> cfg-cf-proxy-url: "";
 
     // Updater state
-    in-out property <string> app-version: "0.1.3";
+    in-out property <string> app-version: "0.1.4";
     in-out property <bool> cfg-auto-check-updates: true;
     in-out property <bool> update-checking: false;
     in-out property <bool> update-downloading: false;
@@ -2312,7 +2313,85 @@ export component MainWindow inherits Window {
                             spacing: 10px;
                             alignment: start;
 
-                            if root.catalog-items.length == 0: Rectangle {
+                            if root.catalog-items.length == 0 && root.browser-provider == "CurseForge" && !root.cf-configured: Rectangle {
+                                border-radius: Theme.radius;
+                                background: Theme.card-bg;
+                                border-width: 1px;
+                                border-color: Theme.border;
+
+                                VerticalLayout {
+                                    padding: 24px;
+                                    spacing: 12px;
+                                    alignment: center;
+
+                                    Text {
+                                        text: "CurseForge isn't enabled in this build yet";
+                                        color: Theme.text-primary;
+                                        font-size: 16px;
+                                        font-weight: 800;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Text {
+                                        text: "CurseForge requires a developer API key to browse their catalog. In the meantime, you can browse & install right away on Modrinth, FTB, ATLauncher, or Technic — or import a downloaded CurseForge .zip modpack.";
+                                        color: Theme.text-muted;
+                                        font-size: 12px;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: center;
+
+                                        ActionButton {
+                                            label: "Browse Modrinth";
+                                            bg: #10b981;
+                                            bg-hover: #34d399;
+                                            fg: #052e16;
+                                            border: #10b981;
+                                            width: 148px;
+                                            height: 34px;
+                                            clicked => {
+                                                root.browser-provider = "Modrinth";
+                                                root.discover-banner-text = "";
+                                                root.search-catalog("Modrinth", root.browser-kind, root.browser-query);
+                                            }
+                                        }
+
+                                        ActionButton {
+                                            label: "Import .zip Pack";
+                                            btn-icon: @image-url("icons/upload.svg");
+                                            has-icon: true;
+                                            width: 148px;
+                                            height: 34px;
+                                            clicked => {
+                                                root.active-tab = 0;
+                                                root.show-new-instance = false;
+                                                root.show-mods-panel = false;
+                                                root.show-edit-instance = false;
+                                                root.show-import-instance = true;
+                                                root.open-import-panel();
+                                            }
+                                        }
+
+                                        ActionButton {
+                                            label: "Advanced Setup";
+                                            btn-icon: @image-url("icons/settings.svg");
+                                            has-icon: true;
+                                            width: 148px;
+                                            height: 34px;
+                                            clicked => {
+                                                root.show-advanced-settings = true;
+                                                root.active-tab = 4;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.catalog-items.length == 0 && !(root.browser-provider == "CurseForge" && !root.cf-configured): Rectangle {
                                 height: 110px;
                                 border-radius: Theme.radius;
                                 background: Theme.card-bg;
@@ -3577,7 +3656,7 @@ export component MainWindow inherits Window {
                                 if root.show-advanced-settings: VerticalLayout {
                                     spacing: 8px;
                                     Text {
-                                        text: "Release builds bake these in via GitHub Secrets so regular users never configure keys. Use these only for local dev builds.";
+                                        text: "Regular users don't need to configure anything here once release secrets are set. Optional overrides below let you test with your own key or proxy.";
                                         color: Theme.text-dim;
                                         font-size: 11px;
                                         wrap: word-wrap;
@@ -3585,11 +3664,23 @@ export component MainWindow inherits Window {
                                     Text { text: "Microsoft Azure Client ID override:"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.cfg-ms-client-id; placeholder-text: "Bundled in release builds"; }
 
-                                    Text { text: "CurseForge Proxy URL (optional, keyless):"; color: Theme.text-muted; font-size: 12px; }
+                                    Text { text: "CurseForge Proxy URL (recommended, keyless):"; color: Theme.text-muted; font-size: 12px; }
                                     LineEdit { text <=> root.cfg-cf-proxy-url; placeholder-text: "https://your-cf-proxy.workers.dev"; }
 
-                                    Text { text: "CurseForge API Key override:"; color: Theme.text-muted; font-size: 12px; }
-                                    LineEdit { text <=> root.cfg-cf-api-key; placeholder-text: "Bundled in release builds"; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: space-between;
+                                        Text { text: "CurseForge API Key override:"; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+                                        ActionButton {
+                                            label: "Get Free API Key";
+                                            btn-icon: @image-url("icons/external.svg");
+                                            has-icon: true;
+                                            height: 26px;
+                                            width: 148px;
+                                            clicked => { root.open-url("https://console.curseforge.com/"); }
+                                        }
+                                    }
+                                    LineEdit { text <=> root.cfg-cf-api-key; placeholder-text: "Optional — paste your CurseForge for Studios key"; }
                                 }
                             }
                         }

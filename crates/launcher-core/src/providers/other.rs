@@ -12,23 +12,32 @@ use std::fs;
 use std::io::Read;
 use tokio::sync::mpsc::UnboundedSender;
 
+fn ensure_cf_configured(cfg: &LauncherConfig) -> Result<()> {
+    if cfg.is_curseforge_configured() {
+        Ok(())
+    } else {
+        Err(LauncherError::Provider {
+            provider: "CurseForge".into(),
+            message: "CurseForge isn't enabled in this build yet. Try Modrinth instead, import a downloaded .zip pack, or add a CurseForge API key / proxy in Settings → Advanced.".into(),
+        })
+    }
+}
+
 fn cf_request(client: &Client, cfg: &LauncherConfig, path: &str, post: bool) -> Result<RequestBuilder> {
     if let Some(proxy) = cfg.effective_cf_proxy_url() {
         let url = format!("{proxy}{path}");
         let req = if post { client.post(url) } else { client.get(url) };
-        return Ok(req.header("User-Agent", "RedLaunch/0.1.0"));
+        return Ok(req.header("User-Agent", "RedLaunch/0.1.4"));
     }
     if let Some(key) = cfg.effective_cf_api_key() {
         let url = format!("https://api.curseforge.com{path}");
         let req = if post { client.post(url) } else { client.get(url) };
         return Ok(req
             .header("x-api-key", key)
-            .header("User-Agent", "RedLaunch/0.1.0"));
+            .header("User-Agent", "RedLaunch/0.1.4"));
     }
-    Err(LauncherError::Provider {
-        provider: "CurseForge".into(),
-        message: "CurseForge key is not bundled in this local dev build. Release builds from GitHub Actions inject REDLAUNCH_CF_API_KEY automatically (or set a key/proxy in Settings -> Advanced).".into(),
-    })
+    ensure_cf_configured(cfg)?;
+    unreachable!()
 }
 
 /// CurseForge Core API v1 search.
@@ -68,13 +77,19 @@ pub async fn search_curseforge(
         }
     }
 
-    let val: serde_json::Value = cf_request(client, cfg, "/v1/mods/search", false)?
+    let resp = cf_request(client, cfg, "/v1/mods/search", false)?
         .query(&params)
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+
+    if resp.status() == reqwest::StatusCode::FORBIDDEN {
+        return Err(LauncherError::Provider {
+            provider: "CurseForge".into(),
+            message: "CurseForge search is currently awaiting CurseForge API approval. You can still import downloaded CurseForge .zip modpacks, or browse on Modrinth in the meantime.".into(),
+        });
+    }
+
+    let val: serde_json::Value = resp.error_for_status()?.json().await?;
 
     let mut items = Vec::new();
     if let Some(arr) = val.get("data").and_then(|v| v.as_array()) {
@@ -419,6 +434,10 @@ pub async fn install_local_curseforge_modpack(
     project_id: Option<String>,
     progress_tx: Option<&UnboundedSender<ProgressEvent>>,
 ) -> Result<ModpackInstallResult> {
+    // Check CurseForge credentials/proxy BEFORE creating an instance directory
+    // so we never leave behind a broken empty instance.
+    ensure_cf_configured(cfg)?;
+
     let archive_file = fs::File::open(zip_path)?;
     let mut archive = zip::ZipArchive::new(archive_file)?;
     let mut manifest_str = String::new();
@@ -536,20 +555,37 @@ pub async fn install_local_curseforge_modpack(
 // ===== FTB (api.modpacks.ch) =====
 
 pub async fn search_ftb(client: &Client, q: &SearchQuery) -> Result<Vec<CatalogItem>> {
-    let term = if q.query.trim().is_empty() { "a" } else { q.query.trim() };
-    let url = format!(
-        "https://api.modpacks.ch/public/modpack/search/{}?term={}",
-        q.limit.max(1).min(20),
-        urlencoding::encode(term)
-    );
+    let trimmed = q.query.trim();
+    let limit = q.limit.max(1).min(20);
+    // api.modpacks.ch rejects search terms shorter than 3 chars with "Search term too short."
+    // Use the popular-installs endpoint when the query is blank or too short.
+    let url = if trimmed.len() < 3 {
+        format!("https://api.modpacks.ch/public/modpack/popular/installs/{limit}")
+    } else {
+        format!(
+            "https://api.modpacks.ch/public/modpack/search/{limit}?term={}",
+            urlencoding::encode(trimmed)
+        )
+    };
     let val: serde_json::Value = client
         .get(&url)
-        .header("User-Agent", "RedLaunch/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.4")
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
+
+    if val.get("status").and_then(|v| v.as_str()) == Some("error") {
+        let msg = val
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("FTB returned an error response");
+        return Err(LauncherError::Provider {
+            provider: "FTB".into(),
+            message: msg.to_string(),
+        });
+    }
 
     let mut out = Vec::new();
     if let Some(packs) = val.get("packs").and_then(|v| v.as_array()) {
@@ -756,13 +792,36 @@ struct AtlPack {
     id: u64,
     name: String,
     #[serde(rename = "safeName", default)]
-    safe_name: String,
+    safe_name: Option<String>,
     #[serde(default)]
-    description: String,
+    description: Option<String>,
     #[serde(rename = "type", default)]
-    pack_type: String,
+    pack_type: Option<String>,
     #[serde(default)]
     versions: Vec<AtlVersion>,
+}
+
+impl AtlPack {
+    fn resolved_safe_name(&self) -> String {
+        if let Some(s) = self.safe_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            return s.to_string();
+        }
+        self.name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect()
+    }
+
+    fn description_text(&self) -> &str {
+        self.description.as_deref().unwrap_or("")
+    }
+
+    fn icon_url(&self) -> String {
+        format!(
+            "https://download.nodecdn.net/containers/atl/launcher/images/{}.png",
+            self.resolved_safe_name().to_ascii_lowercase()
+        )
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -775,7 +834,7 @@ async fn fetch_atl_catalog(client: &Client) -> Result<Vec<AtlPack>> {
     let url = "https://download.nodecdn.net/containers/atl/launcher/json/packsnew.json";
     let packs: Vec<AtlPack> = client
         .get(url)
-        .header("User-Agent", "RedLaunch/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.4")
         .send()
         .await?
         .error_for_status()?
@@ -789,23 +848,28 @@ pub async fn search_atlauncher(client: &Client, q: &SearchQuery) -> Result<Vec<C
     let needle = q.query.trim().to_ascii_lowercase();
     Ok(packs
         .into_iter()
-        .filter(|p| p.pack_type == "public")
+        .filter(|p| p.pack_type.as_deref() == Some("public") && !p.versions.is_empty())
         .filter(|p| {
             needle.is_empty()
                 || p.name.to_ascii_lowercase().contains(&needle)
-                || p.description.to_ascii_lowercase().contains(&needle)
+                || p.description_text().to_ascii_lowercase().contains(&needle)
         })
         .take(q.limit.max(1).min(50))
-        .map(|p| CatalogItem {
-            provider: ProviderKind::AtLauncher,
-            id: p.safe_name.clone(),
-            slug: p.safe_name,
-            title: p.name,
-            description: p.description,
-            author: "ATLauncher".to_string(),
-            downloads: 0,
-            icon_url: None,
-            kind: ContentKind::Modpack,
+        .map(|p| {
+            let safe = p.resolved_safe_name();
+            let icon = p.icon_url();
+            let desc = p.description_text().to_string();
+            CatalogItem {
+                provider: ProviderKind::AtLauncher,
+                id: safe.clone(),
+                slug: safe,
+                title: p.name,
+                description: desc,
+                author: "ATLauncher".to_string(),
+                downloads: 0,
+                icon_url: Some(icon),
+                kind: ContentKind::Modpack,
+            }
         })
         .collect())
 }
@@ -814,30 +878,29 @@ pub async fn fetch_atlauncher_details(client: &Client, safe_name: &str) -> Resul
     let packs = fetch_atl_catalog(client).await?;
     let p = packs
         .into_iter()
-        .find(|p| p.safe_name == safe_name)
+        .find(|p| p.resolved_safe_name() == safe_name)
         .ok_or_else(|| LauncherError::Provider {
             provider: "ATLauncher".into(),
             message: format!("ATLauncher pack '{safe_name}' not found"),
         })?;
 
+    let safe = p.resolved_safe_name();
     let vers: Vec<String> = p.versions.iter().take(6).map(|v| v.minecraft.clone()).collect();
-    let atl_img = format!(
-        "https://download.nodecdn.net/containers/atl/launcher/images/{}.png",
-        p.safe_name.to_ascii_lowercase()
-    );
+    let atl_img = p.icon_url();
+    let desc = p.description_text().to_string();
     Ok(ProjectDetails {
         provider: ProviderKind::AtLauncher,
-        id: p.safe_name.clone(),
+        id: safe.clone(),
         title: p.name.clone(),
         author: "ATLauncher Community".to_string(),
-        summary: p.description.clone(),
-        body: p.description,
+        summary: desc.clone(),
+        body: desc,
         downloads: 0,
         community_metric_label: format!("{} versions", p.versions.len()),
         categories: vec!["ATLauncher".to_string()],
         game_versions: vers,
         loaders: Vec::new(),
-        webpage_url: format!("https://atlauncher.com/pack/{}", p.safe_name),
+        webpage_url: format!("https://atlauncher.com/pack/{safe}"),
         discord_url: None,
         source_url: None,
         icon_url: Some(atl_img.clone()),
@@ -859,24 +922,24 @@ pub async fn install_atlauncher_modpack(
     let packs = fetch_atl_catalog(client).await?;
     let p = packs
         .into_iter()
-        .find(|p| p.safe_name == safe_name)
+        .find(|p| p.resolved_safe_name() == safe_name)
         .ok_or_else(|| LauncherError::Provider {
             provider: "ATLauncher".into(),
             message: format!("ATLauncher pack '{safe_name}' not found"),
         })?;
+    let safe = p.resolved_safe_name();
     let latest = p.versions.first().ok_or_else(|| LauncherError::Provider {
         provider: "ATLauncher".into(),
         message: "No published versions for this ATLauncher pack".into(),
     })?;
 
     let cfg_url = format!(
-        "https://download.nodecdn.net/containers/atl/packs/{}/versions/{}/Configs.json",
-        p.safe_name,
+        "https://download.nodecdn.net/containers/atl/packs/{safe}/versions/{}/Configs.json",
         urlencoding::encode(&latest.version)
     );
     let cfg_json: serde_json::Value = client
         .get(&cfg_url)
-        .header("User-Agent", "RedLaunch/0.1.0")
+        .header("User-Agent", "RedLaunch/0.1.4")
         .send()
         .await?
         .error_for_status()?
@@ -897,7 +960,7 @@ pub async fn install_atlauncher_modpack(
         .map(str::to_string);
 
     let inst_mgr = InstanceManager::new(paths.clone());
-    let mut inst = inst_mgr.create(
+    let mut inst = inst_mgr.create_unique(
         p.name.clone(),
         "ATLauncher".to_string(),
         latest.minecraft.clone(),
@@ -905,7 +968,7 @@ pub async fn install_atlauncher_modpack(
         loader_ver,
     )?;
     inst.source_provider = Some("atlauncher".to_string());
-    inst.source_project_id = Some(p.safe_name.clone());
+    inst.source_project_id = Some(safe);
     inst_mgr.save(&inst)?;
 
     let mods_dir = paths.instance_minecraft_dir(&inst.id).join("mods");
@@ -1113,4 +1176,76 @@ pub async fn install_technic_modpack(
 
     let _ = fs::remove_file(tmp_zip);
     Ok(inst)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_atlauncher_deserialize_null_description_and_safe_name() {
+        let sample = r#"[
+            {
+                "id": 556,
+                "name": "HarvestBlock",
+                "type": "public",
+                "description": null,
+                "versions": [{"version": "1.0.0", "minecraft": "1.12.2"}]
+            },
+            {
+                "id": 2,
+                "name": "Magicality: The Next Dimension",
+                "type": "public",
+                "description": "Magic pack",
+                "versions": [{"version": "ALPHA-2.0", "minecraft": "1.7.10"}]
+            }
+        ]"#;
+        let packs: Vec<AtlPack> = serde_json::from_str(sample).unwrap();
+        assert_eq!(packs.len(), 2);
+        assert_eq!(packs[0].resolved_safe_name(), "HarvestBlock");
+        assert_eq!(packs[0].description_text(), "");
+        assert_eq!(
+            packs[1].resolved_safe_name(),
+            "MagicalityTheNextDimension"
+        );
+        assert_eq!(
+            packs[1].icon_url(),
+            "https://download.nodecdn.net/containers/atl/launcher/images/magicalitythenextdimension.png"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cf_unconfigured_error_is_user_friendly_and_safe() {
+        let cfg = LauncherConfig::default();
+        if cfg.is_curseforge_configured() {
+            return;
+        }
+        let err = ensure_cf_configured(&cfg).unwrap_err();
+        let msg = err.to_string();
+        assert!(!msg.contains("local dev build"));
+        assert!(!msg.contains("REDLAUNCH_CF_API_KEY"));
+        assert!(msg.contains("Modrinth"));
+
+        // Must fail before creating any instance directory
+        let tmp = std::env::temp_dir().join(format!(
+            "redlaunch_cf_test_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let paths = LauncherPaths::from_root(tmp.clone()).unwrap();
+        let client = Client::new();
+        let res = install_local_curseforge_modpack(
+            &client,
+            &cfg,
+            &paths,
+            &tmp.join("nonexistent.zip"),
+            None,
+            None,
+            None,
+        )
+        .await;
+        assert!(matches!(res, Err(LauncherError::Provider { .. })));
+        let count = fs::read_dir(&paths.instances).unwrap().count();
+        assert_eq!(count, 0);
+        let _ = fs::remove_dir_all(tmp);
+    }
 }

@@ -254,6 +254,11 @@ jobs:
           | **macOS (Apple Silicon M1–M4)** | `RedLaunch-*-macos-arm64.dmg` *(drag `RedLaunch.app` → `Applications`)* | `RedLaunch-*-macos-arm64.tar.gz` |
           | **macOS (Intel)** | `RedLaunch-*-macos-x86_64.dmg` *(drag `RedLaunch.app` → `Applications`)* | `RedLaunch-*-macos-x86_64.tar.gz` |
 
+          ### What's New in v0.1.4
+          - **ATLauncher Fixed:** Fixed JSON decoding errors caused by `null` descriptions, derived `safeName` automatically from pack names so details/installs work properly, and added live modpack icons.
+          - **FTB Browse Fixed:** Blank or short search terms (`< 3` chars) now load popular FTB modpacks instead of failing with `"Search term too short."`.
+          - **Keyless CurseForge Proxy & Friendly UX:** Added a Cloudflare Worker proxy (`packaging/cf-proxy`) wired through `REDLAUNCH_CF_PROXY_URL` so end users never configure API keys, replaced developer error messages with a friendly card/guidance and quick **Browse Modrinth** / **Import .zip Pack** actions, and verified CurseForge config before creating local import directories.
+
           ### Highlights
           - **Official Microsoft Sign-In:** Mojang-approved 1-click browser OAuth 2.0 login works out of the box alongside Offline accounts.
           - **Instances & Backup Export/Import:** Per-instance `.minecraft` directories, Vanilla/Fabric/Quilt/Forge/NeoForge/LiteLoader support (including live loader switching), per-instance RAM/Java/JVM settings, **Export Backup (`.zip`)**, and **Import** for RedLaunch `.zip` backups, local Modrinth `.mrpack`, and CurseForge `.zip` modpacks.

@@ -113,4 +113,29 @@ impl LauncherConfig {
             .filter(|s| !s.is_empty())
             .map(|s| s.trim_end_matches('/').to_string())
     }
+
+    /// Returns true if either a CurseForge proxy URL or an API key is available.
+    pub fn is_curseforge_configured(&self) -> bool {
+        self.effective_cf_proxy_url().is_some() || self.effective_cf_api_key().is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_curseforge_configured_helper() {
+        let mut cfg = LauncherConfig::default();
+        cfg.curseforge_api_key = "test-key".to_string();
+        assert!(cfg.is_curseforge_configured());
+
+        cfg.curseforge_api_key.clear();
+        cfg.curseforge_proxy_url = "https://example.workers.dev/".to_string();
+        assert!(cfg.is_curseforge_configured());
+        assert_eq!(
+            cfg.effective_cf_proxy_url().as_deref(),
+            Some("https://example.workers.dev")
+        );
+    }
 }

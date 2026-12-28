@@ -12,7 +12,7 @@ use std::io::Read;
 use tokio::sync::mpsc::UnboundedSender;
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
-const USER_AGENT: &str = "LolFailKO352/RedLaunch/0.1.3 (https://github.com/LolFailKO352/RedLaunch)";
+const USER_AGENT: &str = "LolFailKO352/RedLaunch/0.1.4 (https://github.com/LolFailKO352/RedLaunch)";
 
 #[derive(Debug, Deserialize)]
 struct SearchResponse {

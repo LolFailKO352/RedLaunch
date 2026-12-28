@@ -935,8 +935,19 @@ fn main() -> anyhow::Result<()> {
             };
 
             let seq = state.catalog_load_seq.fetch_add(1, Ordering::SeqCst) + 1;
-            ui.set_browser_loading(true);
             ui.set_discover_banner_text("".into());
+
+            if provider == ProviderKind::CurseForge
+                && !state.config.lock().unwrap().is_curseforge_configured()
+            {
+                ui.set_cf_configured(false);
+                ui.set_browser_loading(false);
+                ui.set_catalog_items(ModelRc::new(VecModel::from(Vec::<CatalogItemUi>::new())));
+                ui.set_status_text("CurseForge isn't enabled in this build yet".into());
+                return;
+            }
+
+            ui.set_browser_loading(true);
             ui.set_status_text(
                 format!("Searching {} ({})...", provider.display_name(), kind_label).into(),
             );
@@ -1526,6 +1537,7 @@ fn main() -> anyhow::Result<()> {
                 cfg.microsoft_client_id = ms_cid.trim().to_string();
                 cfg.curseforge_api_key = cf_key.trim().to_string();
                 cfg.curseforge_proxy_url = cf_proxy.trim().to_string();
+                ui.set_cf_configured(cfg.is_curseforge_configured());
                 match cfg.save(&state.paths) {
                     Ok(()) => ui.set_status_text("Settings saved".into()),
                     Err(e) => ui.set_status_text(format!("Failed to save settings: {e}").into()),
@@ -1902,6 +1914,7 @@ fn sync_settings_to_ui(ui: &MainWindow, state: &AppState) {
     ui.set_cfg_ms_client_id(cfg.microsoft_client_id.clone().into());
     ui.set_cfg_cf_api_key(cfg.curseforge_api_key.clone().into());
     ui.set_cfg_cf_proxy_url(cfg.curseforge_proxy_url.clone().into());
+    ui.set_cf_configured(cfg.is_curseforge_configured());
 
     let theme = ui.global::<Theme>();
     theme.set_theme_id(cfg.theme_id.clone().into());
